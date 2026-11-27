@@ -1,9 +1,11 @@
 // Serves the attribution viewer on all IPv4 interfaces with a session-specific URL.
 import { randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { hostname, networkInterfaces } from "node:os";
-import { readAttributions } from "./attribution.ts";
+import { confinedPath, readAttributions } from "./attribution.ts";
+import { findingJourney } from "./journey.ts";
+import { replayArtifacts } from "./replay.ts";
 import { type ClaimsWorkspace, inspectWorkspace } from "./workspace.ts";
 
 export interface ClaimsViewer {
@@ -18,7 +20,9 @@ export async function startViewer(workspace: ClaimsWorkspace): Promise<ClaimsVie
 	const staticFiles = new Map([
 		["", ["index.html", "text/html; charset=utf-8"]],
 		["app.js", ["app.js", "text/javascript; charset=utf-8"]],
+		["workbench.js", ["workbench.js", "text/javascript; charset=utf-8"]],
 		["style.css", ["style.css", "text/css; charset=utf-8"]],
+		["workbench.css", ["workbench.css", "text/css; charset=utf-8"]],
 		["tokens.css", ["tokens.css", "text/css; charset=utf-8"]],
 	]);
 	const hosts = new Set<string>();
@@ -28,7 +32,7 @@ export async function startViewer(workspace: ClaimsWorkspace): Promise<ClaimsVie
 		response.setHeader("Referrer-Policy", "no-referrer");
 		response.setHeader(
 			"Content-Security-Policy",
-			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; frame-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
 		);
 		if (!hosts.has(request.headers.host?.toLowerCase() ?? "")) {
 			response
@@ -72,6 +76,47 @@ export async function startViewer(workspace: ClaimsWorkspace): Promise<ClaimsVie
 			} else if (route === "api/attributions") {
 				response.setHeader("Content-Type", "application/json");
 				response.end(JSON.stringify(await readAttributions(workspace.roots.attributions)));
+			} else if (route === "api/replay" || route === "api/artifact" || route === "api/journey") {
+				const params = new URL(request.url ?? "/", "http://localhost").searchParams;
+				const collection = await readAttributions(workspace.roots.attributions);
+				const entry = collection.entries.find((item) => item.path === params.get("attribution"));
+				if (!entry) {
+					response.writeHead(404).end("Record not found");
+					return;
+				}
+				if (route === "api/journey") {
+					response.setHeader("Content-Type", "application/json");
+					response.end(JSON.stringify(await findingJourney(workspace, entry.record)));
+					return;
+				}
+				const replay = await replayArtifacts(workspace, entry.record);
+				if (route === "api/replay") {
+					response.setHeader("Content-Type", "application/json");
+					response.end(JSON.stringify(replay));
+					return;
+				}
+				// URL input selects an inventoried artifact; it never supplies a filesystem path.
+				const artifact = replay.artifacts.find((item) => item.id === params.get("id"));
+				if (!artifact) {
+					response.writeHead(404).end("Artifact not found");
+					return;
+				}
+				const file = await open(await confinedPath(workspace.roots[artifact.root], artifact.path));
+				try {
+					const info = await file.stat();
+					if (!info.isFile() || info.size > 32 * 1024 * 1024) {
+						response.writeHead(413).end("Preview supports files up to 32 MiB.");
+						return;
+					}
+					response.setHeader("Content-Type", artifact.media);
+					response.setHeader(
+						"Content-Security-Policy",
+						"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox",
+					);
+					response.end(await file.readFile());
+				} finally {
+					await file.close();
+				}
 			} else {
 				const asset = staticFiles.get(route);
 				if (!asset) {

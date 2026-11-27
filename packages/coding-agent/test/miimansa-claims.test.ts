@@ -12,6 +12,7 @@ import {
 } from "../examples/extensions/miimansa-claims/attribution.ts";
 import miimansaClaims from "../examples/extensions/miimansa-claims/index.ts";
 import { createPathAutocomplete } from "../examples/extensions/miimansa-claims/path-input.ts";
+import { replayArtifacts } from "../examples/extensions/miimansa-claims/replay.ts";
 import { startViewer } from "../examples/extensions/miimansa-claims/viewer.ts";
 import {
 	type ClaimsWorkspace,
@@ -293,6 +294,57 @@ describe("attribution navigation", () => {
 });
 
 describe("local attribution viewer", () => {
+	it("replays only inventoried claim files and recorded evidence, including OCR and splitting outputs", async () => {
+		const apid = "AP_SYNTH_001";
+		await mkdir(join(workspace.roots.raw, apid));
+		await writeFile(join(workspace.roots.raw, apid, "card.png"), "synthetic-image");
+		await mkdir(join(workspace.roots.preprocessing, "ocr", apid), { recursive: true });
+		await writeFile(join(workspace.roots.preprocessing, "ocr", apid, "card.png.md"), "Health card and Aadhaar");
+		await mkdir(join(workspace.roots.preprocessing, "output/handoff/by_apid", apid), { recursive: true });
+		await writeFile(
+			join(workspace.roots.preprocessing, "output/handoff/by_apid", apid, "aadhar_health_split.json"),
+			"{}",
+		);
+		await writeFile(join(workspace.roots.classification, `${apid}.json`), '{"type":"health_card"}');
+		await writeFile(join(workspace.roots.raw, "unrelated.txt"), "not claim evidence");
+		await symlink(workspace.apidsFile, join(workspace.roots.raw, apid, "escape.txt"));
+		const value = record();
+		value.evidence[0].path = join(workspace.roots.classification, `${apid}.json`);
+		await writeFile(join(workspace.roots.attributions, "record.json"), JSON.stringify(value));
+		const replay = await replayArtifacts(workspace, value);
+		expect(replay.artifacts).toHaveLength(4);
+		expect(replay.artifacts.find((item) => item.stage === "classification")?.evidenceIds).toEqual(["S1"]);
+		expect(replay.artifacts.some((item) => item.path.endsWith("aadhar_health_split.json"))).toBe(true);
+		const viewer = await startViewer(workspace);
+		try {
+			const params = new URLSearchParams({ attribution: "record.json" });
+			const inventory = await fetch(`${viewer.url}api/replay?${params}`);
+			expect(await inventory.json()).toEqual(replay);
+			const image = replay.artifacts.find((item) => item.media === "image/png");
+			if (!image) throw new Error("Expected image");
+			params.set("id", image.id);
+			const preview = await fetch(`${viewer.url}api/artifact?${params}`);
+			expect(preview.headers.get("content-type")).toBe("image/png");
+			expect(await preview.text()).toBe("synthetic-image");
+			params.set("id", "../../apids.txt");
+			expect((await fetch(`${viewer.url}api/artifact?${params}`)).status).toBe(404);
+			params.set("attribution", "../record.json");
+			expect((await fetch(`${viewer.url}api/replay?${params}`)).status).toBe(404);
+		} finally {
+			await viewer.close();
+		}
+	});
+
+	it("does not inventory a record outside the cohort or treat a shared extraction root as check inputs", async () => {
+		const value = record();
+		value.subject.apid = "AP_OUTSIDE";
+		expect((await replayArtifacts(workspace, value)).artifacts).toEqual([]);
+		value.subject.apid = "AP_SYNTH_001";
+		workspace.roots.checks = workspace.roots.extraction;
+		await writeFile(join(workspace.roots.extraction, "AP_SYNTH_001.json"), "{}");
+		expect((await replayArtifacts(workspace, value)).artifacts.map((item) => item.stage)).toEqual(["extraction"]);
+	});
+
 	it("serves only session-scoped read-only assets and APIs, with no arbitrary evidence route", async () => {
 		await writeFile(join(workspace.roots.attributions, "record.json"), JSON.stringify(record()));
 		const viewer = await startViewer(workspace);
@@ -359,7 +411,7 @@ describe("local attribution viewer", () => {
 			const redirect = await fetch(withoutSlash, { redirect: "manual" });
 			expect(redirect.status).toBe(308);
 			expect(redirect.headers.get("location")).toBe(new URL(viewer.url).pathname);
-			expect(await (await fetch(withoutSlash)).text()).toContain("Where the error began");
+			expect(await (await fetch(withoutSlash)).text()).toContain("Replay a flagged finding");
 			expect(viewer.accessUrls.some((url) => new URL(url).hostname === "127.0.0.1")).toBe(true);
 			expect(viewer.accessUrls.every((url) => new URL(url).hostname !== "0.0.0.0")).toBe(true);
 			expect(viewer.accessUrls.every((url) => new URL(url).pathname === new URL(viewer.url).pathname)).toBe(true);

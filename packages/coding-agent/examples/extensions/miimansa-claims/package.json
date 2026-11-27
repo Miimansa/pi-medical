@@ -3,6 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "scripts": { "build:web": "node build-web.mjs" },
+  "devDependencies": {
+    "@radix-ui/react-tabs": "1.2.1",
+    "esbuild": "0.28.2",
+    "lucide-react": "1.82.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
   "pi": {
     "extensions": ["./index.ts"],
     "themes": ["./miimansa.json"],

@@ -1,0 +1,20 @@
+{
+  "scope": "app",
+  "mode": "redesign",
+  "depth": "full",
+  "theme": "brand",
+  "preserved": [
+    "web/tokens.css:3: existing BridgeCloud colour and font tokens",
+    "viewer.ts: read-only session URLs and all-interface access",
+    "web/app.js: APID navigation and detailed attribution review"
+  ],
+  "introduced": [
+    "journey.ts: explicit document links and frozen check inputs",
+    "web/ui.jsx: local shadcn components and Radix tabs",
+    "web/workbench.jsx: result-to-source traceback and document dossiers"
+  ],
+  "material": "Existing saved pipeline outputs and source pages; no illustrative data or stock imagery",
+  "audience": "Claims investigators",
+  "use": "Locate and inspect a discrepancy from its result back to source evidence",
+  "tone": "Utilitarian evidence workbench"
+}

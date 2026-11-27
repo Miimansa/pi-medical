@@ -1,8 +1,156 @@
 <p align="center">
-  <a href="https://pi.dev">
-    <img alt="pi logo" src="https://pi.dev/logo-auto.svg" width="128">
-  </a>
+  <a href="https://miimansa.com"><img src="assets/miimansa-logo.svg" alt="Miimansa logo" width="280"></a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://pi.dev"><img src="https://pi.dev/logo-auto.svg" alt="Pi logo" width="80"></a>
 </p>
+
+# Miimansa-Pi
+
+An agent harness for investigating health-insurance claims and tracing flagged
+findings back to their source evidence. Built on [Pi](https://pi.dev), it combines
+an extensible terminal agent, claims investigation skills, and a browser workbench
+for inspecting saved pipeline outputs.
+
+The goal is to make a disputed finding explainable: what did the check read,
+where did that value come from, and at which step might the error have started?
+
+## Follow a finding back to its source
+
+Claims pass through preprocessing and OCR, document classification, extraction,
+and clinical checks. A disputed result may reflect an error in a production
+stage or in the independent evaluation that reviews it.
+
+Miimansa-Pi groups investigations by **APID**, the claim identifier. Open a finding
+to walk backward through its evidence:
+
+**Flagged result → extracted value → document classification → OCR and splitting → original page**
+
+Each document dossier keeps the original image or PDF alongside its recognized
+text, classification reasoning, extracted JSON fields, and the inputs recorded
+in the frozen check result. Relevant documents appear as selectable chips;
+full artifacts and detailed attribution remain accessible.
+
+For example, a source classified as a health card may also have an Aadhaar field
+in its extraction. The workbench surfaces that overlap as a possible card-splitting
+issue and lets the investigator inspect the image, OCR, and saved splitting log.
+The overlap is a hypothesis to investigate, not a confirmed defect.
+
+## What the harness provides
+
+- **A reusable data workspace.** Configure the APID cohort and source roots once
+  with `/claims-setup`. Later sessions reuse the saved configuration.
+- **An investigation agent.** Claims skills guide finding review, source
+  verification, error attribution, evaluator review, cohort analysis, and fix
+  validation. Pi supplies the model, tools, and conversation runtime.
+- **A visual traceback workbench.** `/claims-view` opens saved results and their
+  source documents, with searchable fields, document tabs, original/redacted
+  previews, and possible error points linked to evidence.
+- **Explicit uncertainty.** Recorded causes, possible causes, missing artifacts,
+  and unresolved outcomes remain distinct. Document links follow saved source
+  filenames; a matching filename alone does not prove historical run identity.
+- **Provider choice.** Use Pi's `/login`, `/model`, and custom-provider
+  configuration. Claims setup manages data paths independently of model access.
+
+## Get started
+
+Use Node.js **22.19 or newer**. From this checkout:
+
+```bash
+npm ci --ignore-scripts
+./pi-test.sh -e ./packages/coding-agent/examples/extensions/miimansa-claims
+```
+
+Inside Pi:
+
+1. Use `/login` and `/model` to configure your provider and select a model.
+2. Run `/claims-setup`. Supply a workspace name, a file containing one APID per
+   line, and the raw, redacted, preprocessing/OCR, classification, extraction,
+   checks, evaluation-export, and optional attribution roots.
+3. Run `/claims-view` and open the complete session link printed in the terminal.
+4. Choose an APID and finding, then follow the traceback or ask the agent to
+   investigate the selected evidence.
+
+The viewer listens on `0.0.0.0` for access from the private network. Keep the full
+session path in the URL. Its UI assets are bundled locally, including React,
+shadcn/ui components, Radix tabs, and icons; the viewer makes no CDN requests.
+
+Workspace configuration is saved in `.pi/miimansa/workspace.json`, which is
+ignored by Git. Patient records and provider credentials stay outside the
+repository. Loading the extension does not run model inference or contact a
+model endpoint.
+
+Start a bounded investigation with a skill, for example:
+
+```text
+/skill:claims-finding-review Review one disputed finding from the configured
+evaluation export. Show the APID, check result, relevant source documents,
+extracted fields, and evidence gaps before proposing a cause.
+```
+
+See the [claims package guide](packages/coding-agent/examples/extensions/miimansa-claims/README.md)
+for setup details, supported artifact layouts, model configuration, and troubleshooting.
+
+## Current scope
+
+The harness supports data onboarding, six investigation skills, reviewed
+attribution records, document-linked traceback, source previews, and a read-only
+browser workbench. The viewer inspects saved outputs; it does not rerun models
+or checks, independently certify clinical conclusions, or execute proposed fixes.
+
+Exact historical producer/consumer verification, isolated correction replay,
+observed before/after comparisons, and dashboard integration remain planned work.
+See the [implementation plan](MIIMANSA_PI_PLAN.md) for the broader delivery scope.
+
+## Repository map
+
+| Area | Purpose |
+| --- | --- |
+| [Miimansa claims package](packages/coding-agent/examples/extensions/miimansa-claims) | Commands, workspace setup, branding, and investigation tools |
+| [Investigation skills](packages/coding-agent/examples/extensions/miimansa-claims/skills) | Finding, source, attribution, evaluator, cohort, and fix workflows |
+| [Document traceback](packages/coding-agent/examples/extensions/miimansa-claims/journey.ts) | Links saved classification, extraction, and check inputs to documents |
+| [Browser workbench](packages/coding-agent/examples/extensions/miimansa-claims/web) | Connected traceback, document dossiers, and evidence inspection |
+| [Pi coding agent](packages/coding-agent) | Terminal harness, extensions, provider configuration, and sessions |
+| [Pi AI](packages/ai) | Multi-provider model API |
+
+Pipeline implementations remain independent of this repository. Miimansa-Pi
+loads their saved artifacts and helps investigate the resulting findings.
+
+## Development and verification
+
+```bash
+npm run check
+```
+
+Run the focused claims suites from `packages/coding-agent`:
+
+```bash
+node ../../node_modules/vitest/dist/cli.js --run \
+  test/miimansa-claims.test.ts test/miimansa-journey.test.ts
+```
+
+The browser bundle is checked in so the workbench runs without a frontend build
+step. After changing its JSX, rebuild it with the package's pinned dependencies:
+
+```bash
+cd packages/coding-agent/examples/extensions/miimansa-claims
+npm ci --ignore-scripts
+npm run build:web
+```
+
+Follow [AGENTS.md](AGENTS.md) for repository rules and
+[CONTRIBUTING.md](CONTRIBUTING.md) for upstream contribution guidelines.
+
+## Built on Pi
+
+Miimansa-Pi extends the [Pi agent harness](https://pi.dev) through its extension,
+skill, and theme interfaces. The upstream CLI, libraries, documentation, and
+attribution remain part of this fork. The repository is [MIT licensed](LICENSE).
+The Miimansa wordmark is sourced from the
+[official website asset](https://miimansa.com/assets/miimansa-logo-cropped-RZta-u-o.svg).
+
+<details>
+<summary>Upstream Pi documentation, packages, and acknowledgements</summary>
+
 <p align="center">
   <a href="https://discord.com/invite/3cU7Bz4UPx"><img alt="Discord" src="https://img.shields.io/badge/discord-community-5865F2?style=flat-square&logo=discord&logoColor=white" /></a>
   <a href="https://www.npmjs.com/package/@earendil-works/pi-coding-agent"><img alt="npm" src="https://img.shields.io/npm/v/@earendil-works/pi-coding-agent?style=flat-square" /></a>
@@ -204,3 +352,5 @@ MIT
   <br /><br />
   <a href="https://exe.dev"><img src="packages/coding-agent/docs/images/exy.png" alt="Exy mascot" width="48" /><br />exe.dev</a>
 </p>
+
+</details>

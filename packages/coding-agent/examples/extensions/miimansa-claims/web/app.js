@@ -1,4 +1,5 @@
-// Displays only recorded causal edges; missing boundaries never acquire inferred correctness.
+// Coordinates claim navigation, the document workbench, and the detailed attribution review.
+import { mountWorkbench } from "./workbench.js";
 const $ = (id) => document.getElementById(id);
 const titles = [
 	"Upload and cohort",
@@ -130,25 +131,35 @@ function renderQueue() {
 				.toLowerCase()
 				.includes(query),
 	);
-	$("count").textContent = `${filtered.length} of ${entries.length} assertions`;
 	$("records").replaceChildren();
 	if (!filtered.length)
 		paragraph(
 			$("records"),
 			entries.length
-				? "No matching assertions."
-				: "No attribution records found. Configure a folder containing reviewed attribution sidecars.",
+				? "No matching findings."
+				: "No reviewed findings found. Select the review folder with /claims-setup.",
 			"muted",
 		);
+	const groups = new Map();
 	for (const entry of filtered) {
+		const apid = entry.record.subject.apid || "Other investigations";
+		if (!groups.has(apid)) groups.set(apid, []);
+		groups.get(apid).push(entry);
+	}
+	$("count").textContent = `${groups.size} claims / ${filtered.length} findings under review`;
+	for (const [apid, findings] of groups) {
+		const group = element("details", undefined, "claim-group");
+		group.open = findings.some((entry) => entry.path === active?.path) || Boolean(query);
+		group.append(element("summary", `${apid} / ${findings.length} finding${findings.length === 1 ? "" : "s"}`));
+		for (const entry of findings) {
 		const r = entry.record,
 			button = element("button", undefined, "record");
 		button.type = "button";
 		button.setAttribute("aria-pressed", String(active?.path === entry.path));
 		button.append(
-			element("strong", r.subject.apid || "Cross-claim / synthetic"),
-			element("small", r.subject.check_code || r.attribution_id),
-			element("span", readable(r.state), `badge ${r.state}`),
+			element("strong", r.subject.check_code?.split(".").at(-1).replaceAll("_", " ").toUpperCase() || "Finding under review"),
+			element("small", readable(r.subject.assertion)),
+			element("span", stateLabel(r.state), `badge ${r.state}`),
 		);
 		button.addEventListener("click", () => {
 			active = entry;
@@ -156,13 +167,15 @@ function renderQueue() {
 			location.hash = new URLSearchParams({ attribution: entry.path }).toString();
 			renderQueue();
 			renderDetail();
+			$("records").querySelector('.record[aria-pressed="true"]')?.focus();
 		});
-		$("records").append(button);
+		group.append(button);
+		}
+		$("records").append(group);
 	}
 }
 
-function renderDetail() {
-	const detail = $("detail");
+function renderTechnical(detail) {
 	detail.replaceChildren();
 	if (!active) {
 		detail.append(element("h2", "No attribution records"));
@@ -173,7 +186,7 @@ function renderDetail() {
 	const badges = element("div", undefined, "badges");
 	for (const text of [r.state, ...r.origin_classes]) badges.append(element("span", readable(text), `badge ${text}`));
 	detail.append(badges, element("h2", r.subject.assertion));
-	paragraph(detail, `${r.attribution_id} · ${readable(r.basis)}`, "mono");
+	paragraph(detail, `${r.attribution_id} / ${readable(r.basis)}`, "mono");
 	paragraph(
 		detail,
 		"Recorded attribution state. Navigation checks do not independently verify clinical facts, policy or causal confirmation.",
@@ -204,14 +217,14 @@ function renderDetail() {
 	const relevant = selectedBoundary ? r.causes.filter((cause) => cause.breakpoint_id === selectedBoundary) : r.causes;
 	paragraph(
 		causes,
-		selectedBoundary ? `${selectedBoundary} · ${title(selectedBoundary)}` : "All recorded causes",
+		selectedBoundary ? `${selectedBoundary} / ${title(selectedBoundary)}` : "All recorded causes",
 		"mono",
 	);
 	list(
 		causes,
 		relevant.map(
 			(cause) =>
-				`${readable(cause.role)} · ${readable(cause.origin_class)} · ${cause.demonstrated ? "demonstrated" : "not demonstrated"}: ${cause.claim} Evidence: ${cause.evidence_ids.join(", ") || "none"}.`,
+				`${readable(cause.role)} / ${readable(cause.origin_class)} / ${cause.demonstrated ? "demonstrated" : "not demonstrated"}: ${cause.claim} Evidence: ${cause.evidence_ids.join(", ") || "none"}.`,
 		),
 	);
 	const outcome = panel(detail, "Outcome and explanation");
@@ -229,7 +242,7 @@ function renderDetail() {
 	for (const item of r.evidence) {
 		const block = element("div", undefined, "evidence");
 		block.append(
-			element("h3", `${item.id} · ${readable(item.kind)}`),
+			element("h3", `${item.id} / ${readable(item.kind)}`),
 			element("span", readable(item.availability), "badge"),
 		);
 		paragraph(block, item.claim);
@@ -247,6 +260,50 @@ function renderDetail() {
 	list(gaps, r.limitations);
 	paragraph(gaps, r.next_action);
 	paragraph(detail, `Record: ${active.path}\nSHA-256: ${active.sha256}`, "mono");
+}
+
+function stateLabel(state) {
+    return { confirmed: "Reviewed", probable: "Likely cause", multiple_cause: "Multiple causes", unresolved: "Unresolved" }[state] || readable(state);
+}
+
+let disposeWorkbench;
+
+async function renderDetail() {
+    disposeWorkbench?.();
+    disposeWorkbench = undefined;
+    const detail = $("detail");
+    detail.replaceChildren();
+    if (!active) {
+        detail.append(element("h2", "No finding selected"));
+        paragraph(detail, "Select a claim and finding to open its traceback.");
+        return;
+    }
+    const entry = active;
+    const workbench = element("div", undefined, "workbench-root");
+    const loading = element("div", "Loading the finding traceback…", "journey-loading");
+    loading.setAttribute("role", "status");
+    workbench.append(loading);
+    detail.append(workbench);
+    const technical = element("details", undefined, "review-disclosure technical-review");
+    technical.id = "technical-review";
+    technical.append(element("summary", "Detailed review and pipeline map"));
+    const technicalBody = element("div");
+    renderTechnical(technicalBody);
+    technical.append(technicalBody);
+    detail.append(technical);
+    try {
+        const data = await get(`api/journey?${new URLSearchParams({ attribution: entry.path })}`);
+        if (active !== entry || !workbench.isConnected) return;
+        disposeWorkbench = mountWorkbench(workbench, entry, data);
+    } catch (error) {
+        if (!loading.isConnected) return;
+        loading.replaceChildren(element("h2", "Traceback unavailable"));
+        paragraph(loading, error.message);
+        const retry = element("button", "Retry traceback");
+        retry.type = "button";
+        retry.addEventListener("click", renderDetail);
+        loading.append(retry);
+    }
 }
 
 function drawGraph(parent, record) {
@@ -323,6 +380,7 @@ function drawGraph(parent, record) {
 		node.addEventListener("click", () => {
 			selectedBoundary = id;
 			renderDetail();
+			$("technical-review").open = true;
 			$("detail").querySelector(`.node[aria-pressed="true"]`)?.focus();
 		});
 		graph.append(node);
@@ -337,11 +395,14 @@ $("refresh").addEventListener("click", load);
 window.addEventListener("hashchange", () => {
 	const path = new URLSearchParams(location.hash.slice(1)).get("attribution");
 	const entry = entries.find((item) => item.path === path);
-	if (entry) {
+	if (entry && entry !== active) {
 		active = entry;
 		selectedBoundary = entry.record.earliest_error?.breakpoint_id;
 		renderQueue();
 		renderDetail();
 	}
 });
+const compactNavigation = window.matchMedia("(max-width: 960px)");
+$("claim-navigation").open = !compactNavigation.matches;
+compactNavigation.addEventListener("change", (event) => { $("claim-navigation").open = !event.matches; });
 load();

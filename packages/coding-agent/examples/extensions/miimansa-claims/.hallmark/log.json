@@ -1,0 +1,27 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "brand",
+  "axes": "light/grotesk-sans/warm",
+  "nav": "retained claim queue",
+  "footer": "read-only evidence note",
+  "imagery": "real source-document previews",
+  "signature": "result-to-source traceback with a unified document dossier",
+  "sections": [
+   "claim navigation",
+   "traceback",
+   "document dossier",
+   "evidence library",
+   "detailed review"
+  ],
+  "waived": [
+   "39b: compound evidence selectors"
+  ],
+  "prompt": "Refine claims traceback and keep each document together",
+  "sweep": "0 FAIL, 0 WARN, one control-density waiver; finish review in-thread",
+  "date": "2026-11-27"
+ }
+]

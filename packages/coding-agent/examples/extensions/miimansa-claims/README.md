@@ -74,13 +74,34 @@ the session path is required to open the workspace. A missing trailing slash is
 redirected automatically. After a reload or restart, use the newly printed link.
 Unaccepted hostnames receive a distinct host-validation message.
 The server stops when the Pi session shuts down. It serves only viewer assets
-and the configured workspace/attribution projections, never arbitrary files.
+and the configured workspace/attribution projections. Replay previews also serve
+claim-scoped files and explicitly referenced evidence inside configured roots to
+clients with the complete session link on the private network. Arbitrary paths
+cannot be requested.
 
 The viewer reads schema-1.0.0 sidecars recursively under the attribution root
-(up to 2000 JSON files). It displays separate production and evaluator lanes,
+(up to 2000 JSON files), grouped by APID with one finding per reviewed sidecar.
+Open a finding to trace backward from the flagged result through the extracted
+value, document classification, recognized text and original page. Relevant
+documents appear as selectable chips. Each document dossier keeps its image,
+OCR, classification reasoning, searchable extracted fields, and frozen check
+inputs together. Full JSON and other saved artifacts remain accessible in the
+file library; no file dropdown is required to follow the traceback.
+
+Document links use `traceability.extracted_fields[].source.source_filename`
+and `all_sources[].source_filename`, classification `files`, and exact OCR
+filename matches. Combined extractions retain their multi-source scope. Frozen
+finding inputs are linked separately from claim-level measurements. Missing links
+stay visible rather than being inferred from similar filenames.
+
+Recorded causes link to their saved evidence. A health-card classification with
+a populated Aadhaar extraction field from the same source adds a clearly labelled
+card-separation hypothesis; it is not proof of a splitting defect. Files without
+review sidecars are not automatically turned into false-positive findings.
+
+The detailed expandable review retains separate production and evaluator lanes,
 recorded causal edges, earliest-error bounds, causes, evidence references,
-outcome/explanation distinctions and unresolved gaps. Evidence paths are shown
-as references, not automatically opened. JSON objects containing `attribution_id`
+outcome/explanation distinctions and unresolved gaps. JSON objects containing `attribution_id`
 are treated as records and validation failures are reported. JSON objects without that field are skipped as indexes or
 other formats; an unsupported assessment can therefore yield an empty queue.
 Synthetic records retain their recorded basis and must not be counted as reviewed clinical findings.
@@ -88,9 +109,35 @@ Synthetic records retain their recorded basis and must not be counted as reviewe
 The reader validates navigation fields, evidence-ID references and causal
 direction. It does not implement the complete reviewed JSON Schema, prove
 evidence hashes against external files or certify attribution state. Correction
-and replay companion records, stage adapters, model capability smoke tests,
+and replay companion records, historical stage adapters, model capability smoke tests,
 dashboard embedding and the three source-reviewed pilot traces remain tracked
-follow-up work. No new inference, replay or adjudication happens on viewer load.
+follow-up work. Visual replay inspects saved outputs; no new inference, correction
+execution or adjudication happens on viewer load. It does not infer exact fields
+consumed by a check when the saved evidence does not identify them.
+
+Replay inventories `<root>/<APID>/` and `<root>/<APID>.json`, plus
+`classification/<APID>.json`, OCR's `ocr/<APID>/`,
+`output/handoff/by_apid/<APID>/`, and `quality/by_apid/<APID>/`.
+Explicit absolute evidence references are opened only within configured roots.
+Missing files remain visible gaps. Previews support JSON, text, Markdown (as
+plain text), CSV, JPEG, PNG, WebP and PDF, up to 32 MiB each. Inventories are
+bounded to 4000 entries per stage. Files are current bytes; APID grouping and
+matching filenames do not establish historical producer/consumer joins or verify
+recorded hashes. Shared extraction/check roots do not imply check consumption.
+
+The traceback projection reads at most 300 JSON artifacts, up to 4 MiB per file,
+and retains up to 1500 scalar fields per output. Full artifacts remain accessible.
+OCR markup is displayed as recognized text without executing saved HTML.
+
+The workbench uses locally bundled React, Radix tabs, Lucide icons and shadcn/ui
+component source adapted to the existing font and colour tokens. It makes no CDN
+requests. To rebuild the checked-in `web/workbench.js` asset after editing JSX:
+
+```bash
+cd packages/coding-agent/examples/extensions/miimansa-claims
+npm ci --ignore-scripts
+npm run build:web
+```
 
 ## Investigate a finding
 
@@ -220,12 +267,13 @@ Other old workspaces need a data-only v2 configuration or a fresh `/claims-setup
 
 ## Validation and remaining scope
 
-The current focused suite has 15 tests covering workspace validation/private save,
+The current focused suites cover workspace validation/private save,
 model-selection independence, coverage gaps, path completion, attribution links
-and viewer HTTP boundaries. Run from `packages/coding-agent`:
+and viewer HTTP boundaries, claim-scoped previews, document links, frozen inputs,
+combined-source scope and card-separation hypotheses. Run from `packages/coding-agent`:
 
 ```bash
-node ../../node_modules/vitest/dist/cli.js --run test/miimansa-claims.test.ts
+node ../../node_modules/vitest/dist/cli.js --run test/miimansa-claims.test.ts test/miimansa-journey.test.ts
 ```
 
 Run `npm run check` from the repository root. Six skill frontmatters also passed
