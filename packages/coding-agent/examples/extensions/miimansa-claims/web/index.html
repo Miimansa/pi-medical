@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Miimansa-Pi | Attribution</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <a class="skip" href="#detail">Skip to attribution</a>
+  <header><a class="wordmark" href="./">Miimansa<span>-Pi</span></a><span>Claims investigation</span><button id="refresh" type="button">Refresh records</button></header>
+  <main>
+    <div class="page-heading"><div><p class="eyebrow">Evidence to explanation</p><h1>Where the error began.<br>How it travelled.</h1></div><p id="workspace" role="status">Loading workspace…</p></div>
+    <div id="error" class="notice error" role="alert" hidden></div>
+    <details id="coverage"><summary>Workspace coverage</summary><p>File or folder presence only. These checks do not verify content, historical joins or raw/redacted equivalence.</p><div id="coverage-content"></div></details>
+    <div class="workspace">
+      <aside aria-label="Attribution records">
+        <label for="search">Find an assertion</label><input id="search" type="search" placeholder="APID, check or assertion">
+        <label for="state">Attribution state</label><select id="state"><option value="">All states</option><option value="confirmed">Confirmed</option><option value="probable">Probable</option><option value="multiple_cause">Multiple cause</option><option value="unresolved">Unresolved</option></select>
+        <p id="count" role="status"></p><div id="records"></div>
+      </aside>
+      <article id="detail" tabindex="-1"><div class="empty"><h2>No assertion selected</h2><p>Select an attribution record to inspect its causal path.</p></div></article>
+    </div>
+  </main>
+  <footer>Miimansa-Pi <span>Source evidence · Explicit uncertainty · Reproducible investigation</span></footer>
+</body>
+</html>

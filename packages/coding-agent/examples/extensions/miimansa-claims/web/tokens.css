@@ -1,0 +1,84 @@
+/* From BridgeCloud canonical v1.0, supplied by Miimansa. Font families use local fallbacks. */
+:root {
+  /* ---- Surfaces (tinted, never pure) ---- */
+  --color-paper:        oklch(98.4% 0.004 250);   /* ≈ #F8FAFC app background        */
+  --color-paper-2:      oklch(96.2% 0.006 250);   /* ≈ #EEF2F6 sunken / hover wash   */
+  --color-surface:      oklch(99.4% 0.002 250);   /* ≈ #FDFEFE card surface          */
+
+  /* ---- Ink (navy-tinted, never #000) ---- */
+  --color-ink:          oklch(23% 0.018 255);     /* ≈ #1B2A3A primary text          */
+  --color-ink-2:        oklch(38% 0.014 255);     /* ≈ #46586B secondary text        */
+  --color-muted:        oklch(52% 0.012 255);     /* ≈ #637485 captions (≥4.5:1)     */
+
+  /* ---- Rules & borders ---- */
+  --color-rule:         oklch(88% 0.008 250);     /* ≈ #DCE3EA hairline              */
+  --color-rule-2:       oklch(81% 0.009 250);     /* ≈ #C6D0DA input borders         */
+
+  /* ---- Brand · navy anchor (#0F3557) ---- */
+  --color-navy:         oklch(36% 0.066 256);     /* = #0F3557 the anchor            */
+  --color-navy-2:       oklch(44% 0.070 256);     /* hover / lighter chrome          */
+  --color-navy-ink:     oklch(97.5% 0.005 250);   /* text on navy                    */
+
+  /* ---- Brand · orange accent (#FFA742) ---- */
+  --color-accent:       oklch(77% 0.150 62);      /* = #FFA742 the accent            */
+  --color-accent-soft:  oklch(95% 0.030 70);      /* opaque tint — badge/card wash   */
+  --color-accent-ink:   oklch(25% 0.040 256);     /* NAVY text on orange fill (8.6:1)*/
+  --color-accent-text:  oklch(49% 0.120 55);      /* ≈ #A35A00 orange for TEXT (≥4.5:1 on paper) */
+  --color-accent-onNavy: oklch(82% 0.130 68);     /* orange text on navy (≈5:1)      */
+
+  /* ---- Focus ---- */
+  --color-focus:        var(--color-navy);        /* on light surfaces (7:1)         */
+  --color-focus-onNavy: var(--color-accent);      /* on navy surfaces                */
+
+  /* ---- Semantic ---- */
+  --color-success:      oklch(52% 0.120 150);
+  --color-success-soft: oklch(94% 0.030 150);
+  --color-success-text: oklch(45% 0.110 150);   /* success as TEXT on soft tints (≥4.5:1) */
+  --color-danger:       oklch(54% 0.190 25);
+  --color-danger-soft:  oklch(94.5% 0.025 25);
+  --color-danger-text:  oklch(46% 0.170 25);    /* danger as TEXT on soft tints (≥4.5:1)  */
+  --color-danger-strong: oklch(50% 0.185 25);   /* danger button fill — white text passes */
+  --color-danger-hover: oklch(46% 0.180 25);
+  --color-accent-hover: oklch(73% 0.145 62);
+  --color-skel-sheen:   oklch(99% 0.002 250 / 0.7);
+  --color-info:         var(--color-navy-2);
+  --color-info-soft:    oklch(94% 0.020 250);
+
+  /* ---- Type ---- */
+  --font-display: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-body:    "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono:    "Geist Mono", ui-monospace, "SF Mono", monospace;
+
+  --text-xs:   0.64rem;
+  --text-sm:   0.8rem;
+  --text-base: 1rem;
+  --text-md:   1.25rem;
+  --text-lg:   1.5625rem;
+  --text-xl:   1.9531rem;
+  --text-2xl:  2.4414rem;
+  --text-display: clamp(2rem, 3.5vw + 0.75rem, 3.0518rem);
+
+  /* ---- Space (4pt) ---- */
+  --space-3xs: 0.125rem; --space-2xs: 0.25rem; --space-xs: 0.5rem;
+  --space-sm: 0.75rem;   --space-md: 1rem;     --space-lg: 1.5rem;
+  --space-xl: 2.5rem;    --space-2xl: 4rem;    --space-3xl: 6rem;
+
+  /* ---- Radius (codified — kills 33px/23px/50px anarchy) ---- */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;      /* the consent-card roundness, tamed */
+  --radius-pill: 999px;   /* buttons, badges — the brand voice */
+
+  /* ---- Elevation (one whisper, no stacked shadows) ---- */
+  --shadow-whisper: 0 1px 2px oklch(25% 0.02 255 / 0.06);
+
+  /* ---- Motion ---- */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in:  cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+
+  /* ---- Z (six named levels — kills 9999) ---- */
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100;
+  --z-sticky: 200; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+}
