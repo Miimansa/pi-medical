@@ -7,8 +7,24 @@ at the repository root.
 
 ## Start
 
-Use Node 22.19+ and install the repository dependencies with
-`npm ci --ignore-scripts`. From the repository root:
+On Linux or macOS with Node 22.19+, npm, and Git installed, run from the
+repository root:
+
+```bash
+./install.sh
+miipi
+```
+
+The installer builds the checkout and links `miipi` in `~/.local/bin`. Follow
+its PATH instructions if needed. The launcher loads this package's commands,
+skills, and theme automatically and preserves your current directory. Run it
+from the same claims workspace directory to reuse `/claims-setup` configuration.
+See the [installation and team onboarding guide](../../../../../docs/miipi-setup.md)
+for cloning, custom command locations, model/server configuration, updates,
+removal, and troubleshooting.
+
+For source development after installing repository dependencies with
+`npm ci --ignore-scripts`, the existing source launcher is also available:
 
 ```bash
 ./pi-test.sh -e ./packages/coding-agent/examples/extensions/miimansa-claims
@@ -141,7 +157,8 @@ npm run build:web
 
 ## Investigate a finding
 
-Load the extension for every Pi launch. Choose a tool-capable model with `/model`;
+`miipi` loads the extension on every launch. With a separately installed Pi,
+include this package using `-e` as shown above. Choose a tool-capable model with `/model`;
 choose one with image support when inspecting source pages. The extension injects
 saved cohort/source paths into the system prompt before each request. Native Pi
 tools such as `claims_workspace`, `claims_attributions` and `read` must be invoked
