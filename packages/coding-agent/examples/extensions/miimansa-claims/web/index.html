@@ -3,26 +3,42 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Trace a flagged claim from the check result through extracted fields, classification, OCR and original source documents.">
-  <title>Miimansa-Pi | Claims replay</title>
+  <meta name="description" content="Prioritize claim findings by APID, check, pipeline stage and recorded cause, then trace each finding to saved evidence.">
+  <title>Miimansa-Pi | Claims intelligence</title>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="workbench.css">
   <script src="app.js" type="module"></script>
 </head>
 <body>
-  <a class="skip" href="#detail">Skip to finding replay</a>
+  <a class="skip" href="#portfolio">Skip to portfolio overview</a>
   <header><a class="wordmark" href="./" aria-label="Miimansa-Pi home">Miimansa<span>-Pi</span></a><span class="header-divider" aria-hidden="true"></span><span>Claims investigation</span><span id="workspace" role="status">Loading workspace…</span><button id="refresh" type="button">Refresh records</button></header>
   <main>
-    <div class="page-heading"><div><h1>Replay a flagged finding</h1><p>Follow the result back to the page that produced it.</p></div><details id="coverage"><summary>Workspace coverage</summary><p>File or folder presence only. These checks do not verify content, historical joins or raw/redacted equivalence.</p><div id="coverage-content"></div></details></div>
+    <div class="page-heading"><div><h1>Claims intelligence</h1><p>Prioritize findings, then trace the saved evidence behind each result.</p></div><details id="coverage"><summary>Workspace coverage</summary><p>File or folder presence only. These checks do not verify content, historical joins or raw/redacted equivalence.</p><div id="coverage-content"></div></details></div>
     <div id="error" class="notice error" role="alert" hidden></div>
+    <section id="portfolio" class="portfolio" aria-labelledby="portfolio-title" tabindex="-1">
+      <div class="portfolio-heading"><div><h2 id="portfolio-title">Portfolio overview</h2><p id="portfolio-count" role="status">Loading imported findings…</p></div><button id="clear-filters" type="button" disabled>Clear filters</button></div>
+      <div class="portfolio-filters">
+        <div><label for="search">Filter cohort</label><input id="search" type="search" placeholder="APID, check, cause or breakpoint"></div>
+        <div><label for="state">Investigation status</label><select id="state"><option value="">All investigations</option><option value="confirmed">Reviewed</option><option value="probable">Likely cause</option><option value="multiple_cause">Multiple causes</option><option value="unresolved">Unresolved</option></select></div>
+        <div><label for="cause-evidence">Cause evidence</label><select id="cause-evidence"><option value="all">All evidence levels</option><option value="demonstrated">With demonstrated cause</option><option value="candidate">Candidate causes only</option><option value="unassigned">No recorded cause</option></select></div>
+      </div>
+      <dl id="portfolio-metrics" class="portfolio-metrics"></dl>
+      <p id="portfolio-states" class="muted"></p>
+      <p id="leading-check"></p>
+      <p class="scope-note">Counts describe imported findings, not defect rates across all evaluated claims. Demonstrated means labeled as demonstrated in a saved attribution; the viewer does not independently verify it.</p>
+      <div class="portfolio-controls"><label for="group-by">Rank findings by</label><select id="group-by"><option value="apid">APID</option><option value="check">Check</option><option value="stage">Pipeline part</option><option value="breakpoint">Breakpoint</option><option value="origin">Recorded issue class</option></select><span>Most findings first · select a group to investigate</span></div>
+      <p id="ranking-note" class="scope-note"></p>
+      <div class="portfolio-ranking" tabindex="0" role="region" aria-label="Ranked finding groups"><table><caption class="sr-only">Finding groups ranked by count, with saved cause evidence</caption><thead><tr><th scope="col">Group</th><th scope="col">Findings</th><th scope="col">APIDs</th><th scope="col">Demonstrated cause</th><th scope="col">Candidate only</th><th scope="col">No linked cause</th></tr></thead><tbody id="ranking-body"></tbody></table></div>
+      <p id="ranking-empty" class="muted" hidden>No groups match the cohort filters.</p>
+      <p id="active-group" class="portfolio-active" role="status">Showing all cohort findings</p>
+    </section>
     <div class="workspace">
       <aside aria-label="Claims grouped by APID"><details id="claim-navigation" class="claim-navigation" open><summary class="mobile-claims-toggle">Choose a claim</summary>
-        <label for="search">Find a claim or finding</label><input id="search" type="search" placeholder="APID, check or finding">
-        <label for="state">Investigation status</label><select id="state"><option value="">All investigations</option><option value="confirmed">Reviewed</option><option value="probable">Likely cause</option><option value="multiple_cause">Multiple causes</option><option value="unresolved">Unresolved</option></select>
+        <label for="queue-sort">Order APIDs by</label><select id="queue-sort"><option value="count">Most findings</option><option value="apid">APID</option></select>
         <p id="count" role="status"></p><div id="records"></div>
       </details></aside>
-      <article id="detail" tabindex="-1"><div class="empty"><h2>No finding selected</h2><p>Select a claim and finding to inspect the saved replay.</p></div></article>
+      <article id="detail" tabindex="-1"><div class="empty"><h2>No finding selected</h2><p>Select a ranked group, then a finding to inspect its saved evidence.</p></div></article>
     </div>
   </main>
   <noscript><p>Enable JavaScript to inspect saved claim documents and their traceback.</p></noscript>

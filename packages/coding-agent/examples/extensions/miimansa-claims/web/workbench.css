@@ -8,6 +8,8 @@
 	--color-transparent: transparent;
 	--color-page-canvas: oklch(94.2% 0.009 250);
 	--color-selected-border: var(--color-navy-2);
+	--color-possible-origin: oklch(96% 0.07 95);
+	--color-possible-origin-border: oklch(48% 0.1 85);
 	--radius-control: 6px;
 	--radius-workbench: 10px;
 	--shadow-selected: 0 0 0 1px var(--color-selected-border);
@@ -85,6 +87,10 @@ aside input, aside select { border-radius: var(--radius-control); padding: 8px 8
 .document-chip { flex: 0 0 auto; max-width: 280px; }
 .document-chip > span { overflow: clip; text-overflow: ellipsis; white-space: nowrap; }
 .document-chip > svg { flex: 0 0 auto; }
+.document-chip.is-possible-origin { background: var(--color-possible-origin); border-color: var(--color-possible-origin-border); }
+.document-chip.is-possible-origin:hover { background: var(--color-possible-origin); }
+.document-chip.is-possible-origin[aria-pressed="true"] { background: var(--color-possible-origin); border-color: var(--color-navy); box-shadow: var(--shadow-selected); }
+.document-chip.is-possible-origin > svg { color: var(--color-possible-origin-border); }
 .dossier { margin-bottom: 20px; }
 .dossier-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 20px; border-bottom: 1px solid var(--color-rule); }
 .ui-card-title { font-size: 16px; font-weight: 600; }

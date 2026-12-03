@@ -147,10 +147,11 @@ saved cohort/source paths into the system prompt before each request. Native Pi
 tools such as `claims_workspace`, `claims_attributions` and `read` must be invoked
 as tools, not shell commands.
 
-The six workflows are:
+The workflows are:
 
 | Skill | Purpose |
 | --- | --- |
+| `claims-apid-attributions` | Take APIDs through false-positive review, investigation and validated JSON publication |
 | `claims-finding-review` | Verify a disputed assertion and distinguish explanation errors from whole-rule false positives |
 | `claims-error-attribution` | Trace candidate origins and downstream effects through production/evaluator boundaries |
 | `claims-source-verification` | Inspect exact original/redacted instances, pages and fields |
@@ -158,7 +159,21 @@ The six workflows are:
 | `claims-cohort-analysis` | Aggregate reviewed cases with coverage and denominators |
 | `claims-fix-validation` | Define a bounded correction and assess actual replay evidence |
 
-Start with a small checkpoint:
+For the complete APID-to-record workflow:
+
+```text
+/skill:claims-apid-attributions AP12205895 AP12316903 AP12273364
+Find false-positive candidates, investigate one finding at a time, and write
+validated attribution JSONs to the configured attribution root. Preserve gaps.
+```
+
+This workflow reuses the review and attribution skills and saves checkpoints
+without requiring a prompt for each phase. It retains probable/unresolved cases
+when evidence is missing. Supply the reviewed schema bundle if its documented
+local reference is unavailable. Use `/reload` to discover the new skill in an
+existing session with the claims package loaded.
+
+For candidate selection only, start with a small checkpoint:
 
 ```text
 /skill:claims-error-attribution Find three candidate false positives using the
@@ -282,6 +297,6 @@ behavior; terminal checks covered startup and setup cancellation. Three live
 sidecars were checked through full external JSON Schema validation and the actual
 viewer API. No correction replay or new independent clinical review was run.
 
-Complete: data onboarding, branding and six skills. Contracts are in review.
+Complete: data onboarding, branding and seven skills. Contracts are in review.
 Viewer and pilot validation remain in progress; stage adapters and isolated
 replay/dashboard handoff are still to do. See the repository plan for task links.

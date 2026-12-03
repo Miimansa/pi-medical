@@ -1,41 +1,13 @@
 // Coordinates claim navigation, the document workbench, and the detailed attribution review.
 import { mountWorkbench } from "./workbench.js";
+import { breakpointTitle as title, checkLabel, drillIntoPortfolio, filterPortfolio, indexPortfolio, rankPortfolio, stateLabel } from "./portfolio.js";
 const $ = (id) => document.getElementById(id);
-const titles = [
-	"Upload and cohort",
-	"Render and orient",
-	"OCR and alignment",
-	"Dedup and exclusion",
-	"Photo, film, quality",
-	"Card splitting",
-	"Preprocessing handoff",
-	"Prepare sources",
-	"Package and families",
-	"Model routing",
-	"Group and select",
-	"Classification output",
-	"Bind extraction jobs",
-	"Assemble pages",
-	"Generate and parse",
-	"Merge and repair",
-	"Extraction publication",
-	"Load documents",
-	"Canonicalize forms",
-	"Aggregate and package",
-	"Patient filtering",
-	"Rule activation/scope",
-	"Resolve and evaluate",
-	"Build finding",
-	"Quality adjustment",
-	"Persist verdict",
-];
-const evaluatorTitles = ["Freeze and bind rule", "Resolve/redact pages", "Observe and calculate", "Judge and audit"];
 let entries = [],
 	active,
 	selectedBoundary;
+let portfolio = [], inventoryCount = 0, groupFilter = { kind: "all" };
 const readable = (value) => value.replaceAll("_", " ");
 const order = (id) => Number(id.slice(1)) + (id.startsWith("E") ? 26 : 0);
-const title = (id) => (id.startsWith("E") ? evaluatorTitles[Number(id.slice(1)) - 1] : titles[Number(id.slice(1))]);
 
 function element(tag, text, className) {
 	const node = document.createElement(tag);
@@ -75,6 +47,8 @@ async function load() {
 		const [workspace, collection] = await Promise.all([get("api/workspace"), get("api/attributions")]);
 		$("workspace").textContent = workspace.name;
 		entries = collection.entries;
+		portfolio = indexPortfolio(entries);
+		inventoryCount = workspace.report.coverage.length;
 		const errors = [...workspace.report.errors, ...collection.errors];
 		if (errors.length) {
 			$("error").textContent = errors.join("\n");
@@ -82,7 +56,7 @@ async function load() {
 		}
 		renderCoverage(workspace.report.coverage);
 		const requested = new URLSearchParams(location.hash.slice(1)).get("attribution");
-		active = entries.find((entry) => entry.path === (active?.path || requested)) || entries[0];
+		active = entries.find((entry) => entry.path === (active?.path || requested));
 		selectedBoundary = active?.record.earliest_error?.breakpoint_id;
 		renderQueue();
 		renderDetail();
@@ -122,22 +96,24 @@ function renderCoverage(rows) {
 }
 
 function renderQueue() {
-	const query = $("search").value.trim().toLowerCase(),
-		state = $("state").value;
-	const filtered = entries.filter(
-		({ record: r }) =>
-			(!state || r.state === state) &&
-			`${r.subject.apid || ""} ${r.subject.check_code || ""} ${r.subject.assertion} ${r.attribution_id}`
-				.toLowerCase()
-				.includes(query),
-	);
+	const query = $("search").value;
+	const cohort = filterPortfolio(portfolio, query, $("state").value, $("cause-evidence").value);
+	const filtered = drillIntoPortfolio(cohort, groupFilter).map((item) => item.entry);
+	if (active && !filtered.includes(active)) {
+		active = undefined;
+		selectedBoundary = undefined;
+		const hash = new URLSearchParams(location.hash.slice(1));
+		for (const key of ["attribution", "document", "stage"]) hash.delete(key);
+		history.replaceState(null, "", `${location.pathname}${location.search}${hash.size ? `#${hash}` : ""}`);
+	}
+	renderOverview(cohort);
 	$("records").replaceChildren();
 	if (!filtered.length)
 		paragraph(
 			$("records"),
 			entries.length
 				? "No matching findings."
-				: "No reviewed findings found. Select the review folder with /claims-setup.",
+				: "No attribution findings found. Select the review folder with /claims-setup.",
 			"muted",
 		);
 	const groups = new Map();
@@ -146,8 +122,10 @@ function renderQueue() {
 		if (!groups.has(apid)) groups.set(apid, []);
 		groups.get(apid).push(entry);
 	}
-	$("count").textContent = `${groups.size} claims / ${filtered.length} findings under review`;
-	for (const [apid, findings] of groups) {
+	$("count").textContent = `${groups.size} APID groups / ${filtered.length} findings shown`;
+	const sorted = [...groups].sort(([apidA, a], [apidB, b]) =>
+		($("queue-sort").value === "count" ? b.length - a.length : 0) || apidA.localeCompare(apidB));
+	for (const [apid, findings] of sorted) {
 		const group = element("details", undefined, "claim-group");
 		group.open = findings.some((entry) => entry.path === active?.path) || Boolean(query);
 		group.append(element("summary", `${apid} / ${findings.length} finding${findings.length === 1 ? "" : "s"}`));
@@ -157,7 +135,7 @@ function renderQueue() {
 		button.type = "button";
 		button.setAttribute("aria-pressed", String(active?.path === entry.path));
 		button.append(
-			element("strong", r.subject.check_code?.split(".").at(-1).replaceAll("_", " ").toUpperCase() || "Finding under review"),
+			element("strong", checkLabel(r.subject.check_code)),
 			element("small", readable(r.subject.assertion)),
 			element("span", stateLabel(r.state), `badge ${r.state}`),
 		);
@@ -175,6 +153,64 @@ function renderQueue() {
 	}
 }
 
+function renderOverview(cohort) {
+	const claims = new Set(cohort.map((item) => item.entry.record.subject.apid).filter(Boolean));
+	const counts = { demonstrated: 0, candidate: 0, unassigned: 0 };
+	const states = { confirmed: 0, probable: 0, multiple_cause: 0, unresolved: 0 };
+	for (const item of cohort) {
+		counts[item.evidence]++;
+		states[item.entry.record.state]++;
+	}
+	$("portfolio-count").textContent = `${cohort.length} of ${entries.length} imported findings · ${claims.size} APIDs in this cohort · ${inventoryCount} APIDs in file inventory`;
+	const metrics = $("portfolio-metrics");
+	metrics.replaceChildren();
+	for (const [label, count] of [["Findings", cohort.length], ["With demonstrated cause", counts.demonstrated], ["Candidate causes only", counts.candidate], ["No recorded cause", counts.unassigned]]) {
+		const card = element("div", undefined, "portfolio-metric");
+		card.append(element("dt", label), element("dd", String(count)));
+		metrics.append(card);
+	}
+	$("portfolio-states").textContent = Object.entries(states).map(([state, count]) => `${stateLabel(state)}: ${count}`).join(" · ");
+	const checkRows = rankPortfolio(cohort, "check");
+	const leadingChecks = checkRows.filter((row) => row.findings === checkRows[0].findings);
+	$("leading-check").textContent = checkRows.length
+		? `Most frequent check${leadingChecks.length > 1 ? "s" : ""}: ${leadingChecks.map((row) => row.label).join(", ")} · ${checkRows[0].findings} findings${leadingChecks.length > 1 ? " each" : ""}. Check frequency measures symptoms; causes are ranked separately.`
+		: "No findings match the cohort filters.";
+	const dimension = $("group-by").value;
+	$("ranking-note").textContent = dimension === "apid" || dimension === "check"
+		? "Each finding counts once per row. Demonstration describes saved cause evidence, independently of investigation status."
+		: "Each finding counts once per group. Groups may overlap. Stages and breakpoints use recorded causes, not downstream effects; issue classes use saved classifications. Missing causes remain visible.";
+	const body = $("ranking-body");
+	body.replaceChildren();
+	const rows = rankPortfolio(cohort, dimension);
+	$("ranking-empty").hidden = Boolean(rows.length);
+	for (const row of rows) {
+		const tr = element("tr");
+		const heading = element("th");
+		heading.scope = "row";
+		const button = element("button", row.label, "ranking-group");
+		button.type = "button";
+		button.setAttribute("aria-label", `Show ${row.findings} findings for ${row.label}`);
+		button.setAttribute("aria-pressed", String(groupFilter.kind === "group" && groupFilter.dimension === dimension && groupFilter.key === row.key));
+		button.addEventListener("click", () => {
+			groupFilter = { kind: "group", dimension, key: row.key };
+			active = undefined;
+			history.replaceState(null, "", `${location.pathname}${location.search}`);
+			renderQueue();
+			renderDetail();
+			$("claim-navigation").open = true;
+			$("count").scrollIntoView({ block: "nearest" });
+			$("records").querySelector("summary")?.focus();
+		});
+		heading.append(button);
+		tr.append(heading);
+		for (const value of [row.findings, row.apids, row.demonstrated, row.candidate, row.unassigned]) tr.append(element("td", String(value)));
+		body.append(tr);
+	}
+	const selected = groupFilter.kind === "group" ? rankPortfolio(cohort, groupFilter.dimension).find((row) => row.key === groupFilter.key) : undefined;
+	$("active-group").textContent = groupFilter.kind === "group" ? `Showing group: ${selected?.label ?? "No matching group"}` : "Showing all cohort findings";
+	$("clear-filters").disabled = !$("search").value && !$("state").value && $("cause-evidence").value === "all" && groupFilter.kind === "all";
+}
+
 function renderTechnical(detail) {
 	detail.replaceChildren();
 	if (!active) {
@@ -184,7 +220,8 @@ function renderTechnical(detail) {
 	}
 	const r = active.record;
 	const badges = element("div", undefined, "badges");
-	for (const text of [r.state, ...r.origin_classes]) badges.append(element("span", readable(text), `badge ${text}`));
+	badges.append(element("span", stateLabel(r.state), `badge ${r.state}`));
+	for (const text of r.origin_classes) badges.append(element("span", readable(text), `badge ${text}`));
 	detail.append(badges, element("h2", r.subject.assertion));
 	paragraph(detail, `${r.attribution_id} / ${readable(r.basis)}`, "mono");
 	paragraph(
@@ -197,8 +234,9 @@ function renderTechnical(detail) {
 		trace,
 		r.earliest_error
 			? `${r.earliest_error.breakpoint_id}: ${r.earliest_error.assertion}`
-			: "No earliest error demonstrated.",
+			: "No earliest error boundary recorded.",
 	);
+	if (r.earliest_error) paragraph(trace, "Recorded earliest boundary; cause demonstration is listed separately below.", "muted");
 	if (r.earliest_error) paragraph(trace, r.earliest_error.root_cause_ceiling, "muted");
 	drawGraph(trace, r);
 	paragraph(
@@ -224,7 +262,7 @@ function renderTechnical(detail) {
 		causes,
 		relevant.map(
 			(cause) =>
-				`${readable(cause.role)} / ${readable(cause.origin_class)} / ${cause.demonstrated ? "demonstrated" : "not demonstrated"}: ${cause.claim} Evidence: ${cause.evidence_ids.join(", ") || "none"}.`,
+				`${cause.role === "earliest_demonstrated" && !cause.demonstrated ? "candidate origin" : readable(cause.role)} / ${readable(cause.origin_class)} / ${cause.demonstrated ? "demonstrated" : "not demonstrated"}: ${cause.claim} Evidence: ${cause.evidence_ids.join(", ") || "none"}.`,
 		),
 	);
 	const outcome = panel(detail, "Outcome and explanation");
@@ -262,10 +300,6 @@ function renderTechnical(detail) {
 	paragraph(detail, `Record: ${active.path}\nSHA-256: ${active.sha256}`, "mono");
 }
 
-function stateLabel(state) {
-    return { confirmed: "Reviewed", probable: "Likely cause", multiple_cause: "Multiple causes", unresolved: "Unresolved" }[state] || readable(state);
-}
-
 let disposeWorkbench;
 
 async function renderDetail() {
@@ -275,7 +309,7 @@ async function renderDetail() {
     detail.replaceChildren();
     if (!active) {
         detail.append(element("h2", "No finding selected"));
-        paragraph(detail, "Select a claim and finding to open its traceback.");
+        paragraph(detail, "Choose a ranked group, then select a finding from the matching APIDs to inspect its saved evidence.");
         return;
     }
     const entry = active;
@@ -389,8 +423,27 @@ function drawGraph(parent, record) {
 	parent.append(scroll);
 }
 
-$("search").addEventListener("input", renderQueue);
-$("state").addEventListener("change", renderQueue);
+function applyFilters() {
+	const previous = active;
+	renderQueue();
+	if (previous !== active) renderDetail();
+}
+
+$("search").addEventListener("input", applyFilters);
+$("state").addEventListener("change", applyFilters);
+$("cause-evidence").addEventListener("change", applyFilters);
+$("queue-sort").addEventListener("change", renderQueue);
+$("group-by").addEventListener("change", () => {
+	groupFilter = { kind: "all" };
+	applyFilters();
+});
+$("clear-filters").addEventListener("click", () => {
+	$("search").value = "";
+	$("state").value = "";
+	$("cause-evidence").value = "all";
+	groupFilter = { kind: "all" };
+	applyFilters();
+});
 $("refresh").addEventListener("click", load);
 window.addEventListener("hashchange", () => {
 	const path = new URLSearchParams(location.hash.slice(1)).get("attribution");

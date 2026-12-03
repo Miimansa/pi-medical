@@ -13,6 +13,7 @@ export interface JourneyField {
 
 export interface DocumentExtraction {
 	artifactId: string;
+	filledArtifactId: string | null;
 	fields: JourneyField[];
 	sourceFiles: string[];
 }
@@ -33,6 +34,7 @@ export interface JourneyDocument {
 	extractions: DocumentExtraction[];
 	checkFields: JourneyField[];
 	referenced: boolean;
+	inferredEvidenceIds: string[];
 }
 
 export interface JourneyCandidate {
@@ -79,6 +81,7 @@ export async function findingJourney(workspace: ClaimsWorkspace, record: Attribu
 				extractions: [],
 				checkFields: [],
 				referenced: false,
+				inferredEvidenceIds: [],
 			};
 			documents.set(filename, value);
 		}
@@ -92,6 +95,7 @@ export async function findingJourney(workspace: ClaimsWorkspace, record: Attribu
 			const item = document(basename(artifact.path));
 			item.sources.push(artifact.id);
 			item.referenced ||= artifact.evidenceIds.length > 0;
+			item.inferredEvidenceIds.push(...artifact.inferredEvidenceIds);
 		}
 		if (artifact.stage === "preprocessing" && /\.(?:md|ocr\.json)$/.test(artifact.path)) {
 			const filename = basename(artifact.path).replace(/\.(?:md|ocr\.json)$/, "");
@@ -104,9 +108,12 @@ export async function findingJourney(workspace: ClaimsWorkspace, record: Attribu
 			(artifact.stage === "classification" ||
 				(artifact.stage === "extraction" &&
 					(artifact.path.endsWith("combined_traceability.json") ||
+						artifact.path.endsWith("_combined.json") ||
 						artifact.evidenceIds.length > 0 ||
+						artifact.inferredEvidenceIds.length > 0 ||
 						artifact.path === `${record.subject.apid}.json`)) ||
-				(artifact.stage === "checks" && artifact.evidenceIds.length > 0)),
+				((artifact.stage === "checks" || artifact.stage === "evaluations") &&
+					(artifact.evidenceIds.length > 0 || artifact.inferredEvidenceIds.length > 0))),
 	);
 	if (selected.length > 300)
 		errors.push(
@@ -155,7 +162,24 @@ export async function findingJourney(workspace: ClaimsWorkspace, record: Attribu
 				}
 			}
 		} else if (artifact.stage === "extraction") {
-			const traceability = object(value.traceability);
+			const traceArtifact = artifact.path.endsWith("_combined.json")
+				? parsed.find(
+						(item) =>
+							item.artifact.root === artifact.root &&
+							item.artifact.path === artifact.path.replace(/_combined\.json$/, "_combined_traceability.json"),
+					)
+				: undefined;
+			// A paired traceability file supplies page links, while the filled JSON supplies values.
+			if (
+				artifact.path.endsWith("_combined_traceability.json") &&
+				parsed.some(
+					(item) =>
+						item.artifact.root === artifact.root &&
+						item.artifact.path === artifact.path.replace(/_combined_traceability\.json$/, "_combined.json"),
+				)
+			)
+				continue;
+			const traceability = object((traceArtifact?.value ?? value).traceability);
 			const filenames = new Set<string>();
 			for (const field of array(traceability.extracted_fields)) {
 				const source = object(object(field).source);
@@ -170,16 +194,20 @@ export async function findingJourney(workspace: ClaimsWorkspace, record: Attribu
 				continue;
 			}
 			const extraction = {
-				artifactId: artifact.id,
+				artifactId: traceArtifact?.artifact.id ?? artifact.id,
+				filledArtifactId: traceArtifact ? artifact.id : null,
 				fields: fields(value, relevantNames),
 				sourceFiles: [...filenames],
 			};
 			for (const filename of filenames) {
 				const item = document(filename);
 				item.extractions.push(extraction);
-				item.referenced ||= artifact.evidenceIds.length > 0;
+				item.referenced ||= (traceArtifact?.artifact ?? artifact).evidenceIds.length > 0;
+				item.inferredEvidenceIds.push(...artifact.inferredEvidenceIds);
+				if (traceArtifact)
+					item.inferredEvidenceIds.push(...artifact.evidenceIds, ...traceArtifact.artifact.inferredEvidenceIds);
 			}
-		} else if (artifact.stage === "checks") {
+		} else if (artifact.stage === "checks" || artifact.stage === "evaluations") {
 			const finding = object(object(value.data).original_finding ?? value.original_finding);
 			if (Object.keys(finding).length && check.artifactId === null) {
 				const rule = object(finding.rule);
@@ -204,7 +232,8 @@ export async function findingJourney(workspace: ClaimsWorkspace, record: Attribu
 					for (const name of names) {
 						const item = document(basename(name));
 						item.checkFields.push(...inputs);
-						item.referenced = true;
+						item.referenced ||= artifact.evidenceIds.length > 0;
+						item.inferredEvidenceIds.push(...artifact.inferredEvidenceIds);
 					}
 				}
 			}
@@ -215,6 +244,8 @@ export async function findingJourney(workspace: ClaimsWorkspace, record: Attribu
 			Number(b.extractions.some((item) => item.fields.some((field) => field.relevant))) -
 				Number(a.extractions.some((item) => item.fields.some((field) => field.relevant))) ||
 			Number(b.referenced) - Number(a.referenced) ||
+			Number(b.inferredEvidenceIds.length > 0) - Number(a.inferredEvidenceIds.length > 0) ||
+			Number(b.extractions.length > 0) - Number(a.extractions.length > 0) ||
 			a.filename.localeCompare(b.filename),
 	);
 	const candidates: JourneyCandidate[] = record.causes.map((cause) => ({
@@ -227,9 +258,13 @@ export async function findingJourney(workspace: ClaimsWorkspace, record: Attribu
 		documentIds: items
 			.filter((item) =>
 				item.extractions.some((extraction) =>
-					artifacts
-						.find((artifact) => artifact.id === extraction.artifactId)
-						?.evidenceIds.some((id) => cause.evidence_ids.includes(id)),
+					artifacts.some(
+						(artifact) =>
+							(artifact.id === extraction.artifactId || artifact.id === extraction.filledArtifactId) &&
+							[...artifact.evidenceIds, ...artifact.inferredEvidenceIds].some((id) =>
+								cause.evidence_ids.includes(id),
+							),
+					),
 				),
 			)
 			.map((item) => item.id),
@@ -252,6 +287,17 @@ export async function findingJourney(workspace: ClaimsWorkspace, record: Attribu
 				documentIds: [item.id],
 			});
 	}
+	const originDocumentOrder = new Map<string, number>();
+	for (const [index, candidate] of candidates.entries()) {
+		for (const id of candidate.documentIds) {
+			if (!originDocumentOrder.has(id)) originDocumentOrder.set(id, index);
+		}
+	}
+	// Cause-linked pages lead even when an unrelated document has more matching field names.
+	items.sort(
+		(a, b) =>
+			(originDocumentOrder.get(a.id) ?? candidates.length) - (originDocumentOrder.get(b.id) ?? candidates.length),
+	);
 	return {
 		artifacts,
 		documents: items,
