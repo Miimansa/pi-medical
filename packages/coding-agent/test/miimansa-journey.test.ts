@@ -91,6 +91,128 @@ afterEach(async () => {
 });
 
 describe("document traceback", () => {
+	it("opens a cause-linked document before unrelated highlighted fields", async () => {
+		await writeFile(
+			join(workspace.roots.extraction, "AP_SYNTH/other_combined_traceability.json"),
+			JSON.stringify({
+				encounter: { procedure: "Saved procedure" },
+				traceability: { extracted_fields: [{ source: { source_filename: ["other.png"] } }] },
+			}),
+		);
+		record.evidence.push({
+			id: "E1",
+			kind: "captured_artifact",
+			path: "AP_SYNTH/other_combined_traceability.json",
+			sha256: null,
+			availability: "available",
+			locator: "encounter.procedure",
+			claim: "Procedure evidence",
+		});
+		record.causes.push({
+			id: "C1",
+			breakpoint_id: "B22",
+			role: "contributing_cause",
+			origin_class: "unknown",
+			claim: "Possible operand omission",
+			evidence_ids: ["E1"],
+			demonstrated: false,
+		});
+		const journey = await findingJourney(workspace, record);
+		expect(journey.documents[0].filename).toBe("other.png");
+		expect(journey.documents[0].extractions[0].fields.every((field) => !field.relevant)).toBe(true);
+		expect(journey.candidates[0].documentIds).toEqual(["other.png"]);
+		expect(
+			journey.documents
+				.find((item) => item.filename === "card.png")
+				?.extractions[0].fields.some((field) => field.relevant),
+		).toBe(true);
+	});
+
+	it("pairs uncited filled JSONs with traceability without promoting inferred pages to mentioned evidence", async () => {
+		await writeFile(
+			join(workspace.roots.extraction, "AP_SYNTH/card_combined.json"),
+			JSON.stringify({ card: { aadhaar_number: "5678" } }),
+		);
+		record.evidence.push({
+			id: "E1",
+			kind: "captured_artifact",
+			path: "data/extraction/AP_SYNTH/card_combined.json",
+			sha256: null,
+			availability: "available",
+			locator: "card.aadhaar_number",
+			claim: "Filled value",
+		});
+		const journey = await findingJourney(workspace, record);
+		const card = journey.documents.find((item) => item.filename === "card.png");
+		expect(card?.extractions).toHaveLength(1);
+		expect(card?.extractions[0].fields).toContainEqual({
+			path: "card.aadhaar_number",
+			value: "5678",
+			relevant: true,
+		});
+		expect(card?.referenced).toBe(false);
+		expect(card?.inferredEvidenceIds).toEqual(["E1"]);
+		const filled = journey.artifacts.find((item) => item.id === card?.extractions[0].filledArtifactId);
+		expect(filled?.path).toBe("AP_SYNTH/card_combined.json");
+		expect(filled?.evidenceIds).toEqual([]);
+		expect(filled?.inferredEvidenceIds).toEqual(["E1"]);
+		expect(journey.documents.find((item) => item.filename === "other.png")?.extractions).toEqual([]);
+		expect(journey.errors).toEqual([]);
+		record.evidence = [];
+		const uncited = await findingJourney(workspace, record);
+		expect(uncited.documents.find((item) => item.filename === "card.png")?.extractions[0].filledArtifactId).toBe(
+			filled?.id,
+		);
+		expect(
+			uncited.artifacts.every((item) => item.evidenceIds.length === 0 && item.inferredEvidenceIds.length === 0),
+		).toBe(true);
+	});
+
+	it("keeps uncited APID files available and resolves a relative snapshot as inferred", async () => {
+		const path = "01_snapshots/AP_SYNTH/card.check/snapshot.json";
+		await mkdir(join(workspace.roots.evaluations, "01_snapshots/AP_SYNTH/card.check"), { recursive: true });
+		await mkdir(join(workspace.roots.evaluations, "01_snapshots/AP_OTHER/card.check"), { recursive: true });
+		await writeFile(join(workspace.roots.evaluations, "01_snapshots/AP_OTHER/card.check/snapshot.json"), "{}");
+		await writeFile(
+			join(workspace.roots.evaluations, path),
+			JSON.stringify({
+				data: { original_finding: { rule: { name: "Saved card check" }, measurement: { number: "1234" } } },
+			}),
+		);
+		record.evidence.push({
+			id: "E1",
+			kind: "captured_artifact",
+			path,
+			sha256: null,
+			availability: "available",
+			locator: "measurement",
+			claim: "Snapshot",
+		});
+		const journey = await findingJourney(workspace, record);
+		expect(journey.check.title).toBe("Saved card check");
+		expect(journey.artifacts.find((item) => item.path === path)?.inferredEvidenceIds).toEqual(["E1"]);
+		expect(journey.artifacts.some((item) => item.path.includes("AP_OTHER"))).toBe(false);
+		expect(journey.documents.find((item) => item.filename === "other.png")?.sources).toHaveLength(1);
+		expect(journey.documents.every((item) => !item.referenced)).toBe(true);
+	});
+
+	it("reports ambiguous relative paths instead of choosing one configured root", async () => {
+		await mkdir(join(workspace.roots.redacted, "AP_SYNTH"));
+		await writeFile(join(workspace.roots.redacted, "AP_SYNTH/card.png"), "redacted-image");
+		record.evidence.push({
+			id: "E1",
+			kind: "captured_artifact",
+			path: "AP_SYNTH/card.png",
+			sha256: null,
+			availability: "available",
+			locator: "page",
+			claim: "Ambiguous image",
+		});
+		const journey = await findingJourney(workspace, record);
+		expect(journey.errors).toContain("E1: relative evidence path has ambiguous APID file matches.");
+		expect(journey.artifacts.every((item) => item.inferredEvidenceIds.length === 0)).toBe(true);
+	});
+
 	it("keeps a source's OCR, classification, extraction and frozen inputs together without linking another file", async () => {
 		const snapshotPath = join(workspace.roots.evaluations, "snapshot.json");
 		await writeFile(
@@ -125,6 +247,7 @@ describe("document traceback", () => {
 		const card = journey.documents.find((item) => item.filename === "card.png");
 		const other = journey.documents.find((item) => item.filename === "other.png");
 		expect(card?.sources).toHaveLength(1);
+		expect(card?.referenced).toBe(true);
 		expect(card?.ocr).toHaveLength(1);
 		expect(card?.classifications[0].label).toBe("health_card");
 		expect(card?.extractions[0].fields).toContainEqual({

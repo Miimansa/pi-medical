@@ -20,6 +20,7 @@ export async function startViewer(workspace: ClaimsWorkspace): Promise<ClaimsVie
 	const staticFiles = new Map([
 		["", ["index.html", "text/html; charset=utf-8"]],
 		["app.js", ["app.js", "text/javascript; charset=utf-8"]],
+		["portfolio.js", ["portfolio.js", "text/javascript; charset=utf-8"]],
 		["workbench.js", ["workbench.js", "text/javascript; charset=utf-8"]],
 		["style.css", ["style.css", "text/css; charset=utf-8"]],
 		["workbench.css", ["workbench.css", "text/css; charset=utf-8"]],

@@ -7,8 +7,24 @@ at the repository root.
 
 ## Start
 
-Use Node 22.19+ and install the repository dependencies with
-`npm ci --ignore-scripts`. From the repository root:
+On Linux or macOS with Node 22.19+, npm, and Git installed, run from the
+repository root:
+
+```bash
+./install.sh
+miipi
+```
+
+The installer builds the checkout and links `miipi` in `~/.local/bin`. Follow
+its PATH instructions if needed. The launcher loads this package's commands,
+skills, and theme automatically and preserves your current directory. Run it
+from the same claims workspace directory to reuse `/claims-setup` configuration.
+See the [installation and team onboarding guide](../../../../../docs/miipi-setup.md)
+for cloning, custom command locations, model/server configuration, updates,
+removal, and troubleshooting.
+
+For source development after installing repository dependencies with
+`npm ci --ignore-scripts`, the existing source launcher is also available:
 
 ```bash
 ./pi-test.sh -e ./packages/coding-agent/examples/extensions/miimansa-claims
@@ -141,16 +157,18 @@ npm run build:web
 
 ## Investigate a finding
 
-Load the extension for every Pi launch. Choose a tool-capable model with `/model`;
+`miipi` loads the extension on every launch. With a separately installed Pi,
+include this package using `-e` as shown above. Choose a tool-capable model with `/model`;
 choose one with image support when inspecting source pages. The extension injects
 saved cohort/source paths into the system prompt before each request. Native Pi
 tools such as `claims_workspace`, `claims_attributions` and `read` must be invoked
 as tools, not shell commands.
 
-The six workflows are:
+The workflows are:
 
 | Skill | Purpose |
 | --- | --- |
+| `claims-apid-attributions` | Take APIDs through false-positive review, investigation and validated JSON publication |
 | `claims-finding-review` | Verify a disputed assertion and distinguish explanation errors from whole-rule false positives |
 | `claims-error-attribution` | Trace candidate origins and downstream effects through production/evaluator boundaries |
 | `claims-source-verification` | Inspect exact original/redacted instances, pages and fields |
@@ -158,7 +176,21 @@ The six workflows are:
 | `claims-cohort-analysis` | Aggregate reviewed cases with coverage and denominators |
 | `claims-fix-validation` | Define a bounded correction and assess actual replay evidence |
 
-Start with a small checkpoint:
+For the complete APID-to-record workflow:
+
+```text
+/skill:claims-apid-attributions AP12205895 AP12316903 AP12273364
+Find false-positive candidates, investigate one finding at a time, and write
+validated attribution JSONs to the configured attribution root. Preserve gaps.
+```
+
+This workflow reuses the review and attribution skills and saves checkpoints
+without requiring a prompt for each phase. It retains probable/unresolved cases
+when evidence is missing. Supply the reviewed schema bundle if its documented
+local reference is unavailable. Use `/reload` to discover the new skill in an
+existing session with the claims package loaded.
+
+For candidate selection only, start with a small checkpoint:
 
 ```text
 /skill:claims-error-attribution Find three candidate false positives using the
@@ -282,6 +314,6 @@ behavior; terminal checks covered startup and setup cancellation. Three live
 sidecars were checked through full external JSON Schema validation and the actual
 viewer API. No correction replay or new independent clinical review was run.
 
-Complete: data onboarding, branding and six skills. Contracts are in review.
+Complete: data onboarding, branding and seven skills. Contracts are in review.
 Viewer and pilot validation remain in progress; stage adapters and isolated
 replay/dashboard handoff are still to do. See the repository plan for task links.

@@ -12,6 +12,7 @@ export interface ReplayArtifact {
 	stage: string;
 	media: string;
 	evidenceIds: string[];
+	inferredEvidenceIds: string[];
 }
 
 const mediaTypes = new Map([
@@ -27,7 +28,7 @@ const mediaTypes = new Map([
 	[".pdf", "application/pdf"],
 ]);
 
-/** Lists only the selected cohort claim and explicitly referenced evidence inside configured roots. */
+/** Lists available cohort-claim files and separates explicit references from inferred path matches. */
 export async function replayArtifacts(
 	workspace: ClaimsWorkspace,
 	record: AttributionRecord,
@@ -50,15 +51,31 @@ export async function replayArtifacts(
 				stage,
 				media,
 				evidenceIds,
+				inferredEvidenceIds: [],
 			});
 	};
-	for (const root of ["raw", "redacted", "preprocessing", "classification", "extraction", "checks"] as const) {
+	for (const root of [
+		"raw",
+		"redacted",
+		"preprocessing",
+		"classification",
+		"extraction",
+		"checks",
+		"evaluations",
+	] as const) {
 		// Shared extraction/check roots are not evidence that extraction files were check inputs.
 		if (root === "checks" && workspace.roots.checks === workspace.roots.extraction) continue;
 		const candidates = [apid, `${apid}.json`];
 		if (root === "preprocessing")
 			candidates.push(`ocr/${apid}`, `output/handoff/by_apid/${apid}`, `quality/by_apid/${apid}`);
 		if (root === "classification") candidates.push(`classification/${apid}.json`);
+		if (root === "evaluations") {
+			candidates.push(
+				...["01_snapshots", "02_rules", "03_sources", "04_observations", "05_reconciliations", "06_audit"].map(
+					(stage) => `${stage}/${apid}`,
+				),
+			);
+		}
 		let count = 0;
 		const visit = async (path: string): Promise<void> => {
 			if (++count > 4000) throw new Error("File inventory limit reached; select a narrower root.");
@@ -83,7 +100,15 @@ export async function replayArtifacts(
 	}
 	for (const evidence of record.evidence) {
 		if (!isAbsolute(evidence.path)) {
-			errors.push(`${evidence.id}: evidence path is not absolute; no root was guessed.`);
+			// Relative wire paths may match inventoried APID files, never arbitrary filesystem paths.
+			const matches = artifacts.filter(
+				(artifact) => artifact.path === evidence.path || evidence.path.endsWith(`/${artifact.path}`),
+			);
+			if (matches.length === 1) matches[0].inferredEvidenceIds.push(evidence.id);
+			else
+				errors.push(
+					`${evidence.id}: relative evidence path has ${matches.length ? "ambiguous" : "no"} APID file matches.`,
+				);
 			continue;
 		}
 		for (const [root, base] of Object.entries(workspace.roots) as [ReplayArtifact["root"], string][]) {
@@ -100,7 +125,12 @@ export async function replayArtifacts(
 		}
 	}
 	return {
-		artifacts: artifacts.sort((a, b) => b.evidenceIds.length - a.evidenceIds.length || a.path.localeCompare(b.path)),
+		artifacts: artifacts.sort(
+			(a, b) =>
+				b.evidenceIds.length - a.evidenceIds.length ||
+				b.inferredEvidenceIds.length - a.inferredEvidenceIds.length ||
+				a.path.localeCompare(b.path),
+		),
 		errors,
 	};
 }

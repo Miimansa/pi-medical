@@ -53,14 +53,48 @@ The overlap is a hypothesis to investigate, not a confirmed defect.
 
 ## Get started
 
-Use Node.js **22.19 or newer**. From this checkout:
+See the [installation and team onboarding guide](docs/miipi-setup.md) for PATH
+setup, workspace directories, shared Inkling endpoints, attribution prerequisites,
+updates, removal, and troubleshooting.
+
+On Linux or macOS, install Node.js **22.19 or newer**, npm, and Git. Then:
 
 ```bash
-npm ci --ignore-scripts
-./pi-test.sh -e ./packages/coding-agent/examples/extensions/miimansa-claims
+git clone --branch develop https://github.com/Miimansa/pi-medical.git
+cd pi-medical
+./install.sh
+miipi
 ```
 
-Inside Pi:
+The installer installs lockfile-pinned dependencies with lifecycle scripts disabled,
+builds the agent, and links `miipi` in `~/.local/bin`. If that directory is not
+on your PATH, follow the printed `export PATH=...` instruction and add it to
+your shell profile. Use `./install.sh --bin-dir /your/bin` to choose another
+directory. An existing unrelated `miipi` command is never overwritten.
+
+`miipi` loads the claims extension, skills, and theme automatically. It works
+from any directory and uses that directory as the claims workspace. Return to
+the same workspace directory to reuse its saved data configuration. The checkout
+must remain available because the installed command links to it. You can also
+run `./miipi` directly from the checkout after installation.
+
+The first installation needs network access for npm dependencies and the model
+catalog. Model inference still requires each user's provider login/API key or
+access to a configured model server; the installer does not install Inkling or
+copy the developer's model settings. Claims datasets are configured separately.
+
+To update an installed checkout:
+
+```bash
+cd /path/to/pi-medical
+git pull --ff-only
+./install.sh
+```
+
+To remove the command, remove the `miipi` symlink from your selected bin directory.
+This leaves the checkout, credentials, sessions, and claims workspace intact.
+
+Inside Miimansa-Pi:
 
 1. Use `/login` and `/model` to configure your provider and select a model.
 2. Run `/claims-setup`. Supply a workspace name, a file containing one APID per
@@ -92,7 +126,7 @@ for setup details, supported artifact layouts, model configuration, and troubles
 
 ## Current scope
 
-The harness supports data onboarding, six investigation skills, reviewed
+The harness supports data onboarding, seven investigation skills, reviewed
 attribution records, document-linked traceback, source previews, and a read-only
 browser workbench. The viewer inspects saved outputs; it does not rerun models
 or checks, independently certify clinical conclusions, or execute proposed fixes.

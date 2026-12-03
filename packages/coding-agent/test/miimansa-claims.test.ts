@@ -391,6 +391,9 @@ describe("local attribution viewer", () => {
 			expect(machineHost).toBe(200);
 			const script = await fetch(`${viewer.url}app.js`);
 			expect(script.status).toBe(200);
+			const portfolio = await fetch(`${viewer.url}portfolio.js`);
+			expect(portfolio.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+			expect(await portfolio.text()).toContain("rankPortfolio");
 		} finally {
 			await viewer.close();
 		}
@@ -411,7 +414,7 @@ describe("local attribution viewer", () => {
 			const redirect = await fetch(withoutSlash, { redirect: "manual" });
 			expect(redirect.status).toBe(308);
 			expect(redirect.headers.get("location")).toBe(new URL(viewer.url).pathname);
-			expect(await (await fetch(withoutSlash)).text()).toContain("Replay a flagged finding");
+			expect(await (await fetch(withoutSlash)).text()).toContain("Portfolio overview");
 			expect(viewer.accessUrls.some((url) => new URL(url).hostname === "127.0.0.1")).toBe(true);
 			expect(viewer.accessUrls.every((url) => new URL(url).hostname !== "0.0.0.0")).toBe(true);
 			expect(viewer.accessUrls.every((url) => new URL(url).pathname === new URL(viewer.url).pathname)).toBe(true);
