@@ -3,12 +3,13 @@
 // the activation's loads and the residency of keyed documents; a commit's telemetry (its event, its duration, slice 9).
 
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
+import { abortOrigin } from "../context/abort-origin.ts";
 import type { Context } from "../context/index.ts";
 import { ChordError } from "../data/index.ts";
 import type { Batch } from "../state/internal.ts";
 import type { ChordStore } from "../store/store.ts";
 import { chordMetrics, untraced } from "../telemetry.ts";
-import type { CommitPersistence, JsonObject, KeyedBy, StateDefinition } from "./definition.ts";
+import type { CommitPersistence, DocumentDefinition, JsonObject, KeyedBy } from "./definition.ts";
 import { SealToken } from "./fence.ts";
 import { type HandleOf, type KeyDeclarer, Keyed, Singleton } from "./handles.ts";
 import { KeyedSlot } from "./keyed-slot.ts";
@@ -20,9 +21,9 @@ import { Transaction } from "./transaction.ts";
 
 /**
  * A transaction (a document change or retirement, `self.tx`, a job start) that did not commit because the context it
- * was started with ended first: a root whose `fn` settled, a handler or routine whose object ended, a caller that
- * cancelled. `error` is that context's abort reason, naming the scope that ended (decision "Mistakes that wait are
- * reported at once" (e)).
+ * was started with ended first: a root whose `fn` settled, a caller that cancelled (also a caller object's end). Not
+ * when its own object's end cancelled it (ERNDL-1190). `error` is that context's abort reason, naming the scope that
+ * ended (decision "Mistakes that wait are reported at once" (e)).
  */
 export type TransactionCancelled = {
 	readonly kind: "transaction_cancelled";
@@ -46,6 +47,11 @@ export type DocumentsOwner = {
 	fail(error: ChordError): void;
 	/** Reports a transaction its context's end cancelled (the host's `onError`). */
 	report(error: TransactionCancelled): void;
+	/**
+	 * A commit under `context` passed the seal fence (into the store's step, or adopted in memory): no seal withdraws it
+	 * from here on, so the calls it runs under are answered with their results through a change of their admission.
+	 */
+	committed(context: Context): void;
 	/** The host's telemetry adapter: commit durations go to its metrics. */
 	readonly telemetry: TelemetryContext;
 };
@@ -89,6 +95,11 @@ export class Documents {
 		this.#owner = owner;
 	}
 
+	/** The host's store, when it has one (a transaction's step checks commit through it, ERNDL-1354). */
+	get store(): ChordStore | undefined {
+		return this.#owner.store?.store;
+	}
+
 	/**
 	 * The idle persisted keyed documents and their eviction. A sweep's only rejection is `onLine`'s `released` once
 	 * the object ended (a sweep itself drops trackers in memory and does not throw): nothing to report. One made after
@@ -109,7 +120,7 @@ export class Documents {
 	 * made by the first declaration of its name, checked against the values for later ones (`SlotDefinition.check`).
 	 * "Declared twice" is the attempt's check.
 	 */
-	declare<D extends StateDefinition<JsonObject, KeyedBy, boolean>>(
+	declare<D extends DocumentDefinition<JsonObject, KeyedBy, boolean>>(
 		definition: D,
 		token: SealToken,
 		declarer: KeyDeclarer,
@@ -190,6 +201,7 @@ export class Documents {
 	 * Runs `fn` as one transaction on the line under `token` and commits what it drafted (§9): a throw, an abort of
 	 * `context`, the token's seal or the object's end discards everything; one that did not commit while `context` was
 	 * aborted is also reported (`transaction_cancelled`): an empty `catch` cannot hide a change that never happened.
+	 * Not when its own object's end cancelled it (`#ownEnd`, ERNDL-1190).
 	 * `persistence` defers storing a run state's change (D8).
 	 */
 	async tx<R>(
@@ -202,8 +214,10 @@ export class Documents {
 		this.assertAdmitted(token);
 		const release = await this.line.acquire();
 		const tx = new Transaction(this, token, release, context, persistence);
+		let admitted = false;
 		try {
 			this.assertAdmitted(token);
+			admitted = true;
 			this.#holder = tx;
 			const result = await fn(tx);
 			// Timed only when something records: the commit's duration metric, its event on the enclosing span.
@@ -218,7 +232,7 @@ export class Documents {
 			tx.discard();
 			// Only a transaction that did not commit reads this; Chord's own run under contexts that never abort.
 			const signal = context.abortSignal;
-			if (signal?.aborted)
+			if (signal?.aborted && !this.#ownEnd(error, tx, admitted, token, signal))
 				this.#owner.report({ kind: "transaction_cancelled", object: this.label, error: signal.reason });
 			throw error;
 		} finally {
@@ -226,6 +240,17 @@ export class Documents {
 			release();
 			tx.settle();
 		}
+	}
+
+	/**
+	 * Whether `tx`, failed with `error` under the aborted `signal`, was cancelled by its own object's end (ERNDL-1190):
+	 * the abort came from a signal the token's owner aborted to end its work (followed back through linked signals: a
+	 * caller's cancel or a caller object's end is not it), and the failure is that cancellation (refused at the seal,
+	 * cut at it, or the abort's reason itself), not an exception of its own.
+	 */
+	#ownEnd(error: unknown, tx: Transaction, admitted: boolean, token: SealToken, signal: AbortSignal): boolean {
+		if (!token.endedBy(abortOrigin(signal))) return false;
+		return !admitted || tx.cutWith(error) || error === signal.reason;
 	}
 
 	/**
@@ -249,9 +274,19 @@ export class Documents {
 		if (this.#holder?.token === token) this.#cut();
 	}
 
+	/** A commit under `context` passed the seal fence: its owner is told (`DocumentsOwner.committed`). */
+	committed(context: Context): void {
+		this.#owner.committed(context);
+	}
+
+	/** Whether the object ended: its documents read `released` from now on. */
+	get ended(): boolean {
+		return this.#state === "ended";
+	}
+
 	/** Throws `released` once the object ended. */
 	assertLive(): void {
-		if (this.#state === "ended") throw this.released();
+		if (this.ended) throw this.released();
 	}
 
 	/** Throws `released` once `token` is sealed or the object is ending: no new work takes the line. */
