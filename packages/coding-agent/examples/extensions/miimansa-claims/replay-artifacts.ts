@@ -26,7 +26,7 @@ export async function verifyReplayArtifacts(
 			const path = await confinedPath(root, artifact.path);
 			let sha256 = digests.get(path);
 			if (sha256 === undefined) {
-				sha256 = await hashFile(path, artifact.root_id === outputId);
+				sha256 = await hashArtifactFile(path, artifact.root_id === outputId ? { isolated: true } : undefined);
 				digests.set(path, sha256);
 			}
 			if (sha256 !== artifact.sha256) throw new Error("SHA-256 mismatch.");
@@ -94,15 +94,42 @@ function* comparisonArtifacts(
 	yield comparison.replay.artifact;
 }
 
-async function hashFile(path: string, replayOutput: boolean): Promise<string> {
+/** Reads at most the stated byte limit from a confined regular file. */
+export async function readArtifactBytes(path: string, maxBytes: number): Promise<Buffer> {
+	const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+	try {
+		const info = await file.stat();
+		if (!info.isFile() || info.size > maxBytes)
+			throw new Error("Artifact is not a regular file within the size limit.");
+		const bytes = Buffer.allocUnsafe(info.size + 1);
+		let length = 0;
+		while (length < bytes.length) {
+			const { bytesRead } = await file.read(bytes, length, bytes.length - length, length);
+			if (!bytesRead) break;
+			length += bytesRead;
+		}
+		if (length !== info.size) throw new Error("Artifact changed during reading.");
+		return bytes.subarray(0, length);
+	} finally {
+		await file.close();
+	}
+}
+
+/** Hashes a confined, regular artifact without buffering it; optionally checks replay isolation and size. */
+export async function hashArtifactFile(
+	path: string,
+	options?: { isolated?: true; maxBytes?: number },
+): Promise<string> {
 	// Nonblocking open lets the regular-file check reject FIFOs without waiting for a writer.
 	const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
 	try {
 		const before = await file.stat({ bigint: true });
 		if (!before.isFile()) throw new Error("Artifact is not a regular file.");
-		if (replayOutput && before.nlink !== 1n) throw new Error("Replay output must not be hard-linked.");
+		if (options?.isolated && before.nlink !== 1n) throw new Error("Replay output must not be hard-linked.");
+		if (options?.maxBytes !== undefined && before.size > options.maxBytes)
+			throw new Error("Artifact exceeds verification size limit.");
 		const hash = createHash("sha256");
-		for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk);
+		for await (const chunk of file.createReadStream({ autoClose: false, end: options?.maxBytes })) hash.update(chunk);
 		const after = await file.stat({ bigint: true });
 		if (before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs) {
 			throw new Error("Artifact changed during verification.");

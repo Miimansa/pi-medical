@@ -66,6 +66,14 @@ export async function replayArtifacts(
 		// Shared extraction/check roots are not evidence that extraction files were check inputs.
 		if (root === "checks" && workspace.roots.checks === workspace.roots.extraction) continue;
 		const candidates = [apid, `${apid}.json`];
+		const engineRun = record.subject.engine_run_id;
+		if (
+			root === "checks" &&
+			engineRun &&
+			/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(engineRun)
+		) {
+			candidates.push(join("claims", apid, `${engineRun}.json`));
+		}
 		if (root === "preprocessing")
 			candidates.push(`ocr/${apid}`, `output/handoff/by_apid/${apid}`, `quality/by_apid/${apid}`);
 		if (root === "classification") candidates.push(`classification/${apid}.json`);

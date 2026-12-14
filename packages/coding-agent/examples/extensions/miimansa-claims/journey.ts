@@ -2,7 +2,9 @@
 import { open } from "node:fs/promises";
 import { basename } from "node:path";
 import { type AttributionRecord, confinedPath } from "./attribution.ts";
+import { type EngineNavigation, engineNavigation } from "./engine-navigation.ts";
 import { type ReplayArtifact, replayArtifacts } from "./replay.ts";
+import { type SourceLineage, sourceLineage } from "./source-lineage.ts";
 import type { ClaimsWorkspace } from "./workspace.ts";
 
 export interface JourneyField {
@@ -52,6 +54,8 @@ export interface FindingJourney {
 	documents: JourneyDocument[];
 	candidates: JourneyCandidate[];
 	check: { title: string; explanation: string; artifactId: string | null; fields: JourneyField[] };
+	engine: EngineNavigation;
+	sourceLineage: SourceLineage;
 	splitting: string[];
 	unlinked: string[];
 	errors: string[];
@@ -303,6 +307,8 @@ export async function findingJourney(workspace: ClaimsWorkspace, record: Attribu
 		documents: items,
 		candidates,
 		check,
+		engine: await engineNavigation(workspace, record, artifacts),
+		sourceLineage: await sourceLineage(workspace, record, artifacts),
 		splitting: artifacts.filter((item) => item.path.endsWith("aadhar_health_split.json")).map((item) => item.id),
 		unlinked,
 		errors,

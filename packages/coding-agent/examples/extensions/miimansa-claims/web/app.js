@@ -358,6 +358,68 @@ function replayComparison(parent, label, comparison) {
 	parent.append(sides);
 }
 
+function renderEngineNavigation(detail, engine, attribution) {
+	const section = panel(detail, "Historical engine output");
+	if (engine.kind === "unresolved") {
+		paragraph(section, `Unresolved. ${engine.reason}`, "muted");
+		return;
+	}
+	paragraph(section, `Verified engine output · ${engine.runId}`, "mono");
+	paragraph(section, `SHA-256: ${engine.sha256}`, "mono");
+	section.append(artifactLink(attribution, engine.artifactId, "Open verified engine output"));
+	paragraph(section, "Verified extraction links match the recorded B17 input bytes. Inferred links match the document path only. Neither verifies how the extraction was produced.", "notice");
+	if (engine.captureIssue) paragraph(section, engine.captureIssue, "muted");
+	if (!engine.inputs.length) paragraph(section, "No extraction documents named in the finding evidence.", "muted");
+	for (const input of engine.inputs) {
+		const block = element("div", undefined, "evidence");
+		paragraph(block, `${input.instanceId} · ${input.sourcePath}`, "mono");
+		if (input.kind === "verified") {
+			paragraph(block, `B17 input SHA-256: ${input.sha256}`, "mono");
+			block.append(artifactLink(attribution, input.artifactId, "Open verified extraction input"));
+		} else if (input.kind === "inferred") block.append(artifactLink(attribution, input.artifactId, "Open inferred extraction file"));
+		else paragraph(block, `Unresolved. ${input.reason}`, "muted");
+		section.append(block);
+	}
+}
+
+function artifactLink(attribution, id, label) {
+	const anchor = element("a", label);
+	anchor.href = `api/artifact?${new URLSearchParams({ attribution, id })}`;
+	anchor.target = "_blank";
+	anchor.rel = "noopener";
+	return anchor;
+}
+
+function renderSourceLineage(detail, lineage, attribution) {
+	const section = panel(detail, "Original and redacted sources");
+	if (lineage.kind === "unresolved") {
+		paragraph(section, `Unresolved. ${lineage.reason}`, "muted");
+		return;
+	}
+	paragraph(section, `Source manifest: ${lineage.manifestId} · source run: ${lineage.sourceRunId}`, "mono");
+	paragraph(section, "Pairs are recorded by the evaluator’s source manifest. Matching both file hashes does not verify how the redaction was created or establish a page mapping to the original.", "notice");
+	if (!lineage.pairs.length) paragraph(section, "No redacted sources selected in this manifest.", "muted");
+	for (const pair of lineage.pairs) {
+		const block = element("div", undefined, "evidence");
+		block.append(element("h4", pair.name, "mono"));
+		paragraph(block, `Attachment: ${pair.attachmentId ?? "not recorded"} · selected redacted pages: ${pair.pages.join(", ") || "none recorded"}`, "mono");
+		if (pair.splitParent) paragraph(block, `Recorded split parent: ${pair.splitParent}`, "mono");
+		if (pair.kind === "unresolved") paragraph(block, `Unresolved. ${pair.reason}`, "muted");
+		else {
+			paragraph(block, "Recorded pair · both file hashes verified", "muted");
+			const files = element("div", undefined, "comparison");
+			for (const [label, file] of [["Open verified original", pair.raw], ["Open verified redacted", pair.redacted]]) {
+				const item = element("div");
+				item.append(artifactLink(attribution, file.artifactId, label));
+				paragraph(item, `SHA-256: ${file.sha256}`, "mono");
+				files.append(item);
+			}
+			block.append(files);
+		}
+		section.append(block);
+	}
+}
+
 let disposeWorkbench;
 
 async function renderDetail() {
@@ -386,6 +448,8 @@ async function renderDetail() {
     try {
         const data = await get(`api/journey?${new URLSearchParams({ attribution: entry.path })}`);
         if (active !== entry || !workbench.isConnected) return;
+        renderEngineNavigation(technicalBody, data.engine, entry.path);
+        renderSourceLineage(technicalBody, data.sourceLineage, entry.path);
         disposeWorkbench = mountWorkbench(workbench, entry, data);
     } catch (error) {
         if (!loading.isConnected) return;

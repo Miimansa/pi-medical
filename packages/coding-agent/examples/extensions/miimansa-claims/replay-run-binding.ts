@@ -1,11 +1,9 @@
 // Binds replay artifacts to exact input and output entries in trusted run captures.
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
-import { open } from "node:fs/promises";
 import { type Static, Type } from "typebox";
 import { Compile } from "typebox/compile";
 import { boundaryOrder } from "./attribution.ts";
-import { verifyReplayArtifacts } from "./replay-artifacts.ts";
+import { readArtifactBytes, verifyReplayArtifacts } from "./replay-artifacts.ts";
 import { ReplayArtifactReference, ReplayBreakpoint, type ReplayRecord } from "./replay-record.ts";
 
 const text = Type.String({ pattern: "\\S" });
@@ -42,9 +40,9 @@ export const RunCaptureSchema = Type.Object(
 );
 const validator = Compile(RunCaptureSchema);
 
-type Capture = Static<typeof RunCaptureSchema>;
+export type RunCapture = Static<typeof RunCaptureSchema>;
 type Artifact = ReplayRecord["correction"]["original"];
-type Entry = Capture["outputs"][number];
+type Entry = RunCapture["outputs"][number];
 
 /** Verifies replay bytes and exact run entries using explicitly supplied, trusted historical captures. */
 export async function verifyReplayRunBindings(
@@ -61,8 +59,8 @@ export async function verifyReplayRunBindings(
 		}
 	}
 	const paths = await verifyReplayArtifacts(record, roots, historicalCaptures.values());
-	const history = new Map<string, Capture>();
-	async function historicalRun(id: string): Promise<Capture> {
+	const history = new Map<string, RunCapture>();
+	async function historicalRun(id: string): Promise<RunCapture> {
 		const cached = history.get(id);
 		if (cached) return cached;
 		const capture = await readCapture(id, historicalCaptures.get(id), paths);
@@ -141,31 +139,21 @@ async function readCapture(
 	id: string,
 	artifact: Artifact | undefined,
 	paths: ReadonlyMap<Artifact, string>,
-): Promise<Capture> {
+): Promise<RunCapture> {
 	const path = artifact && paths.get(artifact);
 	if (!artifact || !path) throw new Error(`Run ${id} has no verified capture.`);
-	const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
-	try {
-		const stats = await file.stat();
-		if (!stats.isFile() || stats.size > MAX_CAPTURE_BYTES)
-			throw new Error(`Run ${id} requires a regular capture file of at most 1 MiB.`);
-		const bytes = Buffer.allocUnsafe(stats.size + 1);
-		let length = 0;
-		while (length < bytes.length) {
-			const { bytesRead } = await file.read(bytes, length, bytes.length - length, length);
-			if (bytesRead === 0) break;
-			length += bytesRead;
-		}
-		const contents = bytes.subarray(0, length);
-		// Check the bytes being parsed, not just the earlier streaming verification of the path.
-		if (length !== stats.size || createHash("sha256").update(contents).digest("hex") !== artifact.sha256) {
-			throw new Error(`Run ${id} capture changed before parsing.`);
-		}
-		const value: unknown = JSON.parse(contents.toString("utf8"));
-		if (!validator.Check(value)) throw new Error(`Run ${id} capture lacks an exact input/output ledger.`);
-		if (value.run_id !== id) throw new Error(`Run ${id} capture declares a different run ID.`);
-		return value;
-	} finally {
-		await file.close();
+	return readRunCapture(path, id, artifact.sha256);
+}
+
+/** Reads a confined capture file and checks its digest and run identity before using its ledger. */
+export async function readRunCapture(path: string, id: string, expectedSha256: string): Promise<RunCapture> {
+	const bytes = await readArtifactBytes(path, MAX_CAPTURE_BYTES);
+	// Check the bytes being parsed even if the caller already streamed the file.
+	if (createHash("sha256").update(bytes).digest("hex") !== expectedSha256) {
+		throw new Error(`Run ${id} capture does not match its recorded SHA-256.`);
 	}
+	const value: unknown = JSON.parse(bytes.toString("utf8"));
+	if (!validator.Check(value)) throw new Error(`Run ${id} capture lacks an exact input/output ledger.`);
+	if (value.run_id !== id) throw new Error(`Run ${id} capture declares a different run ID.`);
+	return value;
 }

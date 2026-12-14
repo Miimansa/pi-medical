@@ -140,6 +140,30 @@ bounded to 4000 entries per stage. Files are current bytes; APID grouping and
 matching filenames do not establish historical producer/consumer joins or verify
 recorded hashes. Shared extraction/check roots do not imply check consumption.
 
+The detailed review can verify a canonical Clinical Checks output against the
+recorded engine run UUID, APID, finding ID and check code. It prefers the
+run-keyed `claims/<APID>/<run-id>.json` over the compatibility `<APID>.json`.
+Exact document keys from that output locate current extraction bodies as
+**inferred** input links. A body becomes **verified** only when it matches the
+whole-file `extraction` input at B17 in a trusted capture for the same run.
+Ambiguous entries and hash mismatches stay **unresolved**. Verification covers
+the body, not its traceability sidecar or upstream producer.
+
+For a trusted capture, use `claims/<APID>/<run-id>.run-capture.json` under the
+Clinical Checks root. The reviewed attribution must cite its absolute path and
+SHA-256 as `captured_artifact` with `captured_verified` availability. Use a
+`claims_run_capture` ledger with workspace-relative artifact paths and omit
+`locator` for the whole body. Do not create a historical capture from present-day
+files. Uncited captures and missing B17 entries cannot upgrade inferred links.
+
+**Original and redacted sources** uses the selected review's evaluator source
+manifest, pinned directly by attribution evidence or by a cited audit's digest
+of that manifest. Only explicit pairs under the configured, claim-scoped source
+roots are linked, and both file hashes must match. Sparse redacted page
+selections and recorded split parents are retained. This verifies the file
+versions in the recorded pair, not the redaction transform or a page-by-page
+mapping to the original. No pair is inferred from matching filenames.
+
 The traceback projection reads at most 300 JSON artifacts, up to 4 MiB per file,
 and retains up to 1500 scalar fields per output. Full artifacts remain accessible.
 OCR markup is displayed as recognized text without executing saved HTML.
