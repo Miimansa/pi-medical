@@ -124,10 +124,9 @@ Synthetic records retain their recorded basis and must not be counted as reviewe
 
 The reader validates navigation fields, evidence-ID references and causal
 direction. It does not implement the complete reviewed JSON Schema, prove
-evidence hashes against external files or certify attribution state. Correction
-and replay companion records, historical stage adapters, model capability smoke tests,
-dashboard embedding and the three source-reviewed pilot traces remain tracked
-follow-up work. Visual replay inspects saved outputs; no new inference, correction
+evidence hashes against external files or certify attribution state. Historical
+stage adapters and dashboard embedding remain separate from this reader.
+The viewer inspects saved outputs and companions; no new inference, correction
 execution or adjudication happens on viewer load. It does not infer exact fields
 consumed by a check when the saved evidence does not identify them.
 
@@ -235,6 +234,54 @@ logic, not the separate upstream Classification module.
 Patient records and local workspace/provider credentials are not repository
 fixtures. The conversion was a one-time operation; no converter is installed.
 
+## Correction and replay records
+
+The [version 1.0.0 companion contract](replay-record.ts) is separate from the
+closed attribution record. `parseReplayRecord` validates the companion against
+the attribution ID and SHA-256 of the original attribution file bytes. It requires
+a breakpoint recorded as demonstrated, distinct original and replacement input
+artifacts, and downstream pins (full Git object IDs or SHA-256 image digests,
+plus file references for frozen config and policy). Record unobserved evidence in `gaps`.
+
+A `planned` record cannot claim a run or results. An `executed` record must
+identify a distinct run and its manifest under a separate output root, and
+include an observed before/after comparison at the corrected boundary. Record
+downstream effects and controls separately, including regressions. An empty
+comparison list means no comparisons recorded, not that checks passed.
+
+Artifact references use logical `root_id` values, root-relative paths and SHA-256
+hashes of file bytes. After parsing, call `verifyReplayArtifacts` with trusted,
+stable root directories. It resolves each reference to a regular file inside its
+configured root, verifies its hash, and rejects replay output roots that overlap
+other roots or contain referenced hard-linked outputs. It returns canonical paths
+only if every reference passes. Keep the directories unchanged between verification
+and use.
+
+The viewer loads saved companions for the selected finding from a sibling folder
+named `<attribution-filename>.replays/` (for example, `finding.viewer.json.replays/`).
+Save each companion there as a JSON file with a `.replay` suffix. Up to 32 entries
+are allowed per folder and 1 MiB per companion. **Detailed review and pipeline map**
+shows planned or recorded execution, comparisons, controls and gaps. The viewer
+validates the record and its attribution link; it does not open replay artifacts,
+verify their provenance or execute corrections.
+
+To bind the files to exact runs as well, call [`verifyReplayRunBindings`](replay-run-binding.ts)
+with the parsed record, configured roots, and the historical capture references
+keyed by run ID. A version 1.0.0 `claims_run_capture` lists exact boundary inputs
+and outputs by root, path, hash, and optional field/row locator. An input
+marked `produced` names the upstream run and breakpoint; its output capture
+must match. An `external` input still requires a captured consumption entry
+but proves no upstream producer. Executed records also require the replay
+capture to show that the replay consumed the replacement and emitted the
+compared outputs.
+
+Supply captures from trusted run-time evidence. APID, input directories,
+matching filenames, and current bytes cannot substitute for a captured
+input or output. In particular, an input-root-only LIFT manifest cannot prove
+which classification snapshot was consumed. Leave those links unresolved.
+Binding does not establish raw-to-redacted derivation, certify clinical
+conclusions, or execute a replay.
+
 ## Modal and other compatible endpoints
 
 Pi owns provider configuration. Merge a provider into `~/.pi/agent/models.json`
@@ -302,10 +349,11 @@ Other old workspaces need a data-only v2 configuration or a fresh `/claims-setup
 The current focused suites cover workspace validation/private save,
 model-selection independence, coverage gaps, path completion, attribution links
 and viewer HTTP boundaries, claim-scoped previews, document links, frozen inputs,
-combined-source scope and card-separation hypotheses. Run from `packages/coding-agent`:
+combined-source scope, card-separation hypotheses and the correction/replay
+contract. Run from `packages/coding-agent`:
 
 ```bash
-node ../../node_modules/vitest/dist/cli.js --run test/miimansa-claims.test.ts test/miimansa-journey.test.ts
+node ../../node_modules/vitest/dist/cli.js --run test/miimansa-claims.test.ts test/miimansa-journey.test.ts test/miimansa-replay-record.test.ts
 ```
 
 Run `npm run check` from the repository root. Six skill frontmatters also passed

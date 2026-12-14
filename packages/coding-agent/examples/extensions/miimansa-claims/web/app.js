@@ -271,11 +271,7 @@ function renderTechnical(detail) {
 		`Independent rule: ${r.independent_rule_outcome ?? "not recorded"}`,
 		`Explanation error: ${r.explanation_error ?? "not recorded"}`,
 	]);
-	const replay = panel(detail, "Corrected boundary and replay");
-	paragraph(
-		replay,
-		"Not recorded in attribution schema 1.0.0. Correction/replay companion records are not supported by this first viewer slice. No replay result is inferred.",
-	);
+	void renderReplay(panel(detail, "Corrected boundary and replay"), active.path);
 	const evidence = panel(detail, "Evidence references");
 	for (const item of r.evidence) {
 		const block = element("div", undefined, "evidence");
@@ -298,6 +294,68 @@ function renderTechnical(detail) {
 	list(gaps, r.limitations);
 	paragraph(gaps, r.next_action);
 	paragraph(detail, `Record: ${active.path}\nSHA-256: ${active.sha256}`, "mono");
+}
+
+async function renderReplay(section, attribution) {
+	const content = element("div", "Loading replay records…");
+	section.append(content);
+	try {
+		const { records, errors } = await get(`api/replay-companions?${new URLSearchParams({ attribution })}`);
+		if (!content.isConnected) return;
+		content.replaceChildren();
+		if (errors.length) list(content, errors);
+		if (!records.length) {
+			paragraph(content, errors.length ? "No valid replay record could be loaded." : "Not recorded. No replay result is inferred.", "muted");
+			return;
+		}
+		paragraph(content, "Saved records linked to this attribution. The viewer does not verify artifact bytes or run provenance, or execute corrections.", "notice");
+		for (const record of records) {
+			const block = element("div", undefined, "evidence");
+			const { correction } = record;
+			block.append(element("h4", `${record.status === "planned" ? "Planned" : "Executed (recorded)"} · ${correction.breakpoint_id} / ${title(correction.breakpoint_id)}`, "mono"));
+			paragraph(block, `Record: ${record.replay_record_id}`, "mono");
+			paragraph(block, correction.scope);
+			paragraph(block, `Original run: ${correction.original_run_id}`, "mono");
+			artifactReference(block, "Original input", correction.original);
+			artifactReference(block, "Replacement input", correction.replacement);
+			block.append(element("h5", "Downstream pins"));
+			for (const pin of record.pins) {
+				paragraph(block, `${pin.component} · ${pin.code_revision}`, "mono");
+				artifactReference(block, "Config", pin.config);
+				artifactReference(block, "Policy", pin.policy);
+			}
+			if (record.status === "executed") {
+				paragraph(block, `Replay run: ${record.run.id} · output root: ${record.run.output_root_id}`, "mono");
+				artifactReference(block, "Run manifest", record.run.manifest);
+				replayComparison(block, "Corrected boundary output", record.boundary_output);
+				for (const [label, comparisons] of [["Downstream comparisons", record.downstream], ["Controls", record.controls]]) {
+					block.append(element("h5", label));
+					if (!comparisons.length) paragraph(block, "None recorded.", "muted");
+					for (const comparison of comparisons) replayComparison(block, comparison.breakpoint_id, comparison);
+				}
+			} else paragraph(block, "No execution recorded.", "muted");
+			block.append(element("h5", "Replay evidence gaps"));
+			list(block, record.gaps.map((gap) => `${gap.artifact_or_link}: ${gap.impact} Next: ${gap.closure}`));
+			content.append(block);
+		}
+	} catch (error) {
+		content.textContent = `Replay records unavailable. ${error.message}`;
+	}
+}
+
+function artifactReference(parent, label, artifact, locator) {
+	paragraph(parent, `${label}: ${artifact.root_id}:${artifact.path}${locator ? ` · ${locator}` : ""} · SHA-256: ${artifact.sha256}`, "mono");
+}
+
+function replayComparison(parent, label, comparison) {
+	paragraph(parent, `${label} · ${readable(comparison.outcome)}: ${comparison.observation}`);
+	const sides = element("div", undefined, "comparison");
+	const baseline = element("div");
+	const replay = element("div");
+	artifactReference(baseline, `Before (${comparison.baseline.run_id})`, comparison.baseline.artifact, comparison.baseline.locator);
+	artifactReference(replay, "After", comparison.replay.artifact, comparison.replay.locator);
+	sides.append(baseline, replay);
+	parent.append(sides);
 }
 
 let disposeWorkbench;
