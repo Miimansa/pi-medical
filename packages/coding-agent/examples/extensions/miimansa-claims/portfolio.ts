@@ -11,6 +11,7 @@ export interface PortfolioGroup {
 }
 export interface PortfolioEntry {
 	entry: AttributionEntry;
+	checkCode: string;
 	search: string;
 	evidence: Exclude<CauseEvidence, "all">;
 	groups: Record<PortfolioDimension, PortfolioGroup[]>;
@@ -136,7 +137,7 @@ export function indexPortfolio(entries: AttributionEntry[]): PortfolioEntry[] {
 				...Object.values(groups).flatMap((values) => values.map((group) => group.label)),
 			].join(" "),
 		);
-		return { entry, search, evidence, groups };
+		return { entry, checkCode: normalizeSearch(r.subject.check_code ?? ""), search, evidence, groups };
 	});
 }
 
@@ -148,23 +149,22 @@ export function filterPortfolio(
 	evidence: CauseEvidence,
 ): PortfolioEntry[] {
 	const normalized = normalizeSearch(query);
-	const tokens = normalized.split(" ").filter(Boolean);
+	const qualified = /^[\w-]+(?:\.[\w-]+)+$/.test(query.trim());
+	const tokens = qualified ? [] : normalized.split(" ").filter(Boolean);
 	// An exact check identifier means that check, not incidental mentions in another finding's cause prose.
-	const exactCheck = index.find(
-		(item) =>
-			item.groups.check[0].key === normalized ||
-			(item.entry.record.subject.check_code && normalizeSearch(item.entry.record.subject.check_code) === normalized),
-	)?.groups.check[0].key;
+	const exactCheck = !qualified && index.some((item) => item.groups.check[0].key === normalized);
 	const exactBoundary = /^(b\d{2}|e0[1-4])$/.test(normalized) ? normalized.toUpperCase() : undefined;
 	return index.filter(
 		(item) =>
 			(!state || item.entry.record.state === state) &&
 			(evidence === "all" || item.evidence === evidence) &&
-			(exactCheck
-				? item.groups.check[0].key === exactCheck
-				: exactBoundary
-					? item.groups.breakpoint.some((group) => group.key === exactBoundary)
-					: tokens.every((token) => item.search.includes(token))),
+			(qualified
+				? item.checkCode === normalized
+				: exactCheck
+					? item.groups.check[0].key === normalized
+					: exactBoundary
+						? item.groups.breakpoint.some((group) => group.key === exactBoundary)
+						: tokens.every((token) => item.search.includes(token))),
 	);
 }
 

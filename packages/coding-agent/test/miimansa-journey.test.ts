@@ -1,6 +1,6 @@
 // Verifies document traceback links against synthetic saved pipeline artifacts.
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -476,6 +476,44 @@ describe("document traceback", () => {
 		expect(
 			uncited.artifacts.every((item) => item.evidenceIds.length === 0 && item.inferredEvidenceIds.length === 0),
 		).toBe(true);
+	});
+
+	const combinedPath = "AP_SYNTH/card_combined.json";
+
+	async function expectTraceabilityFallback(warning: RegExp) {
+		const journey = await findingJourney(workspace, record);
+		const trace = journey.artifacts.find((item) => item.path === "AP_SYNTH/card_combined_traceability.json");
+		expect(journey.documents.find((item) => item.filename === "card.png")?.extractions).toEqual([
+			{
+				artifactId: trace?.id,
+				filledArtifactId: null,
+				fields: [{ path: "card.aadhaar_number", value: "1234", relevant: true }],
+				sourceFiles: ["card.png"],
+			},
+		]);
+		expect(journey.errors).toContainEqual(expect.stringMatching(warning));
+	}
+
+	it("uses the traceability file when the combined JSON is malformed", async () => {
+		await writeFile(join(workspace.roots.extraction, combinedPath), "{");
+		await expectTraceabilityFallback(/^AP_SYNTH\/card_combined\.json:/);
+	});
+
+	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+		"uses the traceability file when the combined JSON cannot be opened",
+		async () => {
+			const path = join(workspace.roots.extraction, combinedPath);
+			await writeFile(path, "{}");
+			await chmod(path, 0o000);
+			await expectTraceabilityFallback(/^AP_SYNTH\/card_combined\.json:.*EACCES/);
+		},
+	);
+
+	it("uses the traceability file when the combined JSON exceeds the preview limit", async () => {
+		const path = join(workspace.roots.extraction, combinedPath);
+		await writeFile(path, "{}");
+		await truncate(path, 4 * 1024 * 1024 + 1);
+		await expectTraceabilityFallback(/^AP_SYNTH\/card_combined\.json: JSON exceeds the 4 MiB traceback limit\.$/);
 	});
 
 	it("keeps uncited APID files available and resolves a relative snapshot as inferred", async () => {

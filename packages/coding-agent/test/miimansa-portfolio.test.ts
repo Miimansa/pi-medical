@@ -217,6 +217,18 @@ describe("claims portfolio", () => {
 		}
 	});
 
+	it("restricts qualified check searches to their namespace but allows suffix searches across namespaces", () => {
+		const billing = entry("a", "AP001", "billing.b1_013");
+		const charge = entry("b", "AP002", "charge_completeness.b1_013");
+		const index = indexPortfolio([billing, charge]);
+		expect(filterPortfolio(index, " Billing.B1_013 ", "", "all").map(({ entry }) => entry)).toEqual([billing]);
+		expect(filterPortfolio(index, "charge_completeness.b1_013", "", "all").map(({ entry }) => entry)).toEqual([
+			charge,
+		]);
+		expect(filterPortfolio(index, "B1 013", "", "all").map(({ entry }) => entry)).toEqual([billing, charge]);
+		expect(filterPortfolio(index, "other.b1_013", "", "all")).toEqual([]);
+	});
+
 	it("combines cohort filters with exact group drill-down and preserves the cohort for other rankings", () => {
 		const a = entry("a", "AP001", "b1_013", [cause("c1", "B22", true)]);
 		const b = entry("b", "AP002", "b1_013", [cause("c2", "B15", false)]);

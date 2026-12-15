@@ -95,10 +95,16 @@ function renderCoverage(rows) {
 	container.append(wrap);
 }
 
-function renderQueue() {
-	const query = $("search").value;
-	const cohort = filterPortfolio(portfolio, query, $("state").value, $("cause-evidence").value);
-	const filtered = drillIntoPortfolio(cohort, groupFilter).map((item) => item.entry);
+function renderQueue({ revealActive = false } = {}) {
+	let query = $("search").value;
+	let cohort = filterPortfolio(portfolio, query, $("state").value, $("cause-evidence").value);
+	let filtered = drillIntoPortfolio(cohort, groupFilter).map((item) => item.entry);
+	if (revealActive && active && !filtered.includes(active)) {
+		clearFilters();
+		query = "";
+		cohort = portfolio;
+		filtered = portfolio.map((item) => item.entry);
+	}
 	if (active && !filtered.includes(active)) {
 		active = undefined;
 		selectedBoundary = undefined;
@@ -551,29 +557,33 @@ function applyFilters() {
 	if (previous !== active) renderDetail();
 }
 
+function clearFilters() {
+	$("search").value = "";
+	$("state").value = "";
+	$("cause-evidence").value = "all";
+	groupFilter = { kind: "all" };
+}
+
 $("search").addEventListener("input", applyFilters);
 $("state").addEventListener("change", applyFilters);
 $("cause-evidence").addEventListener("change", applyFilters);
-$("queue-sort").addEventListener("change", renderQueue);
+$("queue-sort").addEventListener("change", () => renderQueue());
 $("group-by").addEventListener("change", () => {
 	groupFilter = { kind: "all" };
 	applyFilters();
 });
 $("clear-filters").addEventListener("click", () => {
-	$("search").value = "";
-	$("state").value = "";
-	$("cause-evidence").value = "all";
-	groupFilter = { kind: "all" };
+	clearFilters();
 	applyFilters();
 });
 $("refresh").addEventListener("click", load);
 window.addEventListener("hashchange", () => {
 	const path = new URLSearchParams(location.hash.slice(1)).get("attribution");
 	const entry = entries.find((item) => item.path === path);
-	if (entry && entry !== active) {
+	if (entry !== active) {
 		active = entry;
-		selectedBoundary = entry.record.earliest_error?.breakpoint_id;
-		renderQueue();
+		selectedBoundary = entry?.record.earliest_error?.breakpoint_id;
+		renderQueue({ revealActive: true });
 		renderDetail();
 	}
 });

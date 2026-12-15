@@ -464,8 +464,8 @@ describe("local attribution viewer", () => {
 			const script = await fetch(`${viewer.url}app.js`);
 			expect(script.status).toBe(200);
 			const portfolio = await fetch(`${viewer.url}portfolio.js`);
+			expect(portfolio.status).toBe(200);
 			expect(portfolio.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
-			expect(await portfolio.text()).toContain("rankPortfolio");
 		} finally {
 			await viewer.close();
 		}

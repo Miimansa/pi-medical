@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AttributionEntry, AttributionRecord } from "../examples/extensions/miimansa-claims/attribution.ts";
 import { verifyReplayArtifacts } from "../examples/extensions/miimansa-claims/replay-artifacts.ts";
 import { parseReplayRecord, type ReplayRecord } from "../examples/extensions/miimansa-claims/replay-record.ts";
-import { verifyReplayRunBindings } from "../examples/extensions/miimansa-claims/replay-run-binding.ts";
+import { type RunCapture, verifyReplayRunBindings } from "../examples/extensions/miimansa-claims/replay-run-binding.ts";
 
 const original = { root_id: "frozen", path: "inputs/extraction.json", sha256: "a".repeat(64) };
 const replacement = { root_id: "corrections", path: "inputs/extraction.json", sha256: "b".repeat(64) };
@@ -363,7 +363,7 @@ describe("replay artifact verification", () => {
 			artifact.sha256 = createHash("sha256").update(bytes).digest("hex");
 		}
 
-		function runCaptures() {
+		function runCaptures(replacementSource: RunCapture["inputs"][number]["source"] = { kind: "external" }) {
 			const { correction, boundary_output, downstream, controls, run } = record;
 			const format = { kind: "claims_run_capture", schema_version: "1.0.0" };
 			const originalInput = {
@@ -414,7 +414,7 @@ describe("replay artifact verification", () => {
 						{
 							breakpoint_id: correction.breakpoint_id,
 							artifact: correction.replacement,
-							source: { kind: "external" },
+							source: replacementSource,
 						},
 					],
 					outputs: [
@@ -443,6 +443,53 @@ describe("replay artifact verification", () => {
 			const paths = await verifyReplayRunBindings(parseReplayRecord(record, entry), captures, roots);
 			expect(paths.get(record.correction.original)).toBe(pathFor(record.correction.original));
 			expect(paths.get(record.controls[0].baseline.artifact)).toBe(pathFor(record.controls[0].baseline.artifact));
+		});
+
+		it("accepts a replacement recorded as an output of an earlier producer", async () => {
+			const { producer, replay } = runCaptures({
+				kind: "produced",
+				run_id: "producer-run",
+				breakpoint_id: "B13",
+			});
+			producer.outputs.push({ breakpoint_id: "B13", artifact: record.correction.replacement });
+			await saveCapture(captures.get(producer.run_id)!, producer);
+			await saveCapture(record.run.manifest, replay);
+
+			const paths = await verifyReplayRunBindings(parseReplayRecord(record, entry), captures, roots);
+			expect(paths.get(record.correction.replacement)).toBe(pathFor(record.correction.replacement));
+		});
+
+		it("rejects a replacement whose producer has no verified capture", async () => {
+			const { replay } = runCaptures({ kind: "produced", run_id: "missing-run", breakpoint_id: "B13" });
+			await saveCapture(record.run.manifest, replay);
+
+			await expect(verifyReplayRunBindings(parseReplayRecord(record, entry), captures, roots)).rejects.toThrow(
+				"Run missing-run has no verified capture",
+			);
+		});
+
+		it("rejects a replacement not recorded as an output of its producer", async () => {
+			const { replay } = runCaptures({ kind: "produced", run_id: "producer-run", breakpoint_id: "B13" });
+			await saveCapture(record.run.manifest, replay);
+
+			await expect(verifyReplayRunBindings(parseReplayRecord(record, entry), captures, roots)).rejects.toThrow(
+				"Run producer-run has no exact output at B13",
+			);
+		});
+
+		it.each(["B14", "B15"])("rejects a replacement produced at %s at or after its consumer", async (breakpoint) => {
+			const { producer, replay } = runCaptures({
+				kind: "produced",
+				run_id: "producer-run",
+				breakpoint_id: breakpoint,
+			});
+			producer.outputs.push({ breakpoint_id: breakpoint, artifact: record.correction.replacement });
+			await saveCapture(captures.get(producer.run_id)!, producer);
+			await saveCapture(record.run.manifest, replay);
+
+			await expect(verifyReplayRunBindings(parseReplayRecord(record, entry), captures, roots)).rejects.toThrow(
+				"producer breakpoint must precede",
+			);
 		});
 
 		it("binds a proposed correction without claiming any replay outputs", async () => {

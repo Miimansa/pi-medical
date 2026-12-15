@@ -138,7 +138,7 @@ export async function findingJourney(workspace: ClaimsWorkspace, record: Attribu
 				}
 			} catch (error) {
 				errors.push(`${artifact.path}: ${error instanceof Error ? error.message : "Cannot read JSON."}`);
-				return { artifact, value: {} };
+				return { artifact, value: null };
 			}
 		}),
 	);
@@ -149,6 +149,7 @@ export async function findingJourney(workspace: ClaimsWorkspace, record: Attribu
 		fields: [],
 	};
 	for (const { artifact, value } of parsed) {
+		if (value === null) continue;
 		if (artifact.stage === "classification") {
 			const classifications = array(value.classifications ?? value.labels);
 			for (const entry of classifications) {
@@ -169,15 +170,17 @@ export async function findingJourney(workspace: ClaimsWorkspace, record: Attribu
 			const traceArtifact = artifact.path.endsWith("_combined.json")
 				? parsed.find(
 						(item) =>
+							item.value !== null &&
 							item.artifact.root === artifact.root &&
 							item.artifact.path === artifact.path.replace(/_combined\.json$/, "_combined_traceability.json"),
 					)
 				: undefined;
-			// A paired traceability file supplies page links, while the filled JSON supplies values.
+			// A readable filled JSON supplies values; otherwise use the traceability file on its own.
 			if (
 				artifact.path.endsWith("_combined_traceability.json") &&
 				parsed.some(
 					(item) =>
+						item.value !== null &&
 						item.artifact.root === artifact.root &&
 						item.artifact.path === artifact.path.replace(/_combined_traceability\.json$/, "_combined.json"),
 				)

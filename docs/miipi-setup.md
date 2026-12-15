@@ -49,8 +49,17 @@ different command directory:
 ```
 
 Keep the checkout available after installation. The command runs its built CLI
-and reads the claims extension from that checkout. Moving or deleting the
-checkout breaks the installed symlink; rerun installation at its new location.
+and reads the claims extension from that checkout. If you move the checkout,
+inspect the old launcher link before reinstalling:
+
+```bash
+readlink "$HOME/.local/bin/miipi"
+```
+
+Use the path in your custom `--bin-dir` instead if you chose one. Only if the
+link points to the launcher in the old checkout, remove that symlink and run
+`./install.sh` from the new checkout, repeating your custom `--bin-dir` if used.
+The installer refuses to replace the stale link automatically, even if dangling.
 
 ## Make the command available
 

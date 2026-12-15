@@ -71,27 +71,32 @@ export async function verifyReplayRunBindings(
 	const { correction } = record;
 	const originalRun = await historicalRun(correction.original_run_id);
 	const original = { breakpoint_id: correction.breakpoint_id, artifact: correction.original };
-	const input = requireEntry(originalRun.inputs, original, originalRun.run_id, "input");
-	if (input.source.kind === "produced") {
-		const producer = await historicalRun(input.source.run_id);
-		if (boundaryOrder(input.source.breakpoint_id) >= boundaryOrder(correction.breakpoint_id)) {
-			throw new Error("Historical producer breakpoint must precede its consumer.");
-		}
-		requireEntry(
-			producer.outputs,
-			{ ...original, breakpoint_id: input.source.breakpoint_id },
-			producer.run_id,
-			"output",
-		);
-	}
+	await verifyInputSource(requireEntry(originalRun.inputs, original, originalRun.run_id, "input"));
 	if (record.status === "planned") return paths;
 
 	const replay = await readCapture(record.run.id, record.run.manifest, paths);
-	requireEntry(replay.inputs, { ...original, artifact: correction.replacement }, replay.run_id, "input");
+	await verifyInputSource(
+		requireEntry(replay.inputs, { ...original, artifact: correction.replacement }, replay.run_id, "input"),
+	);
 	await compare(record.boundary_output, correction.breakpoint_id);
 	for (const comparison of record.downstream) await compare(comparison, comparison.breakpoint_id);
 	for (const comparison of record.controls) await compare(comparison, comparison.breakpoint_id);
 	return paths;
+
+	async function verifyInputSource({ source, breakpoint_id, artifact, locator }: RunCapture["inputs"][number]) {
+		if (source.kind !== "produced") return;
+
+		const producer = await historicalRun(source.run_id);
+		if (boundaryOrder(source.breakpoint_id) >= boundaryOrder(breakpoint_id)) {
+			throw new Error("Historical producer breakpoint must precede its consumer.");
+		}
+		requireEntry(
+			producer.outputs,
+			{ breakpoint_id: source.breakpoint_id, artifact, locator },
+			producer.run_id,
+			"output",
+		);
+	}
 
 	async function compare(
 		comparison: Extract<ReplayRecord, { status: "executed" }>["boundary_output"],
