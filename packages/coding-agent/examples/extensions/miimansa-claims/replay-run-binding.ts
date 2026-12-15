@@ -1,0 +1,164 @@
+// Binds replay artifacts to exact input and output entries in trusted run captures.
+import { createHash } from "node:crypto";
+import { type Static, Type } from "typebox";
+import { Compile } from "typebox/compile";
+import { boundaryOrder } from "./attribution.ts";
+import { readArtifactBytes, verifyReplayArtifacts } from "./replay-artifacts.ts";
+import { ReplayArtifactReference, ReplayBreakpoint, type ReplayRecord } from "./replay-record.ts";
+
+const text = Type.String({ pattern: "\\S" });
+const closed = { additionalProperties: false };
+const entryFields = {
+	breakpoint_id: ReplayBreakpoint,
+	artifact: ReplayArtifactReference,
+	locator: Type.Optional(text),
+};
+/** Wire format for an explicitly captured run input/output ledger. */
+export const RunCaptureSchema = Type.Object(
+	{
+		kind: Type.Literal("claims_run_capture"),
+		schema_version: Type.Literal("1.0.0"),
+		run_id: text,
+		inputs: Type.Array(
+			Type.Object(
+				{
+					...entryFields,
+					source: Type.Union([
+						Type.Object({ kind: Type.Literal("external") }, closed),
+						Type.Object(
+							{ kind: Type.Literal("produced"), run_id: text, breakpoint_id: ReplayBreakpoint },
+							closed,
+						),
+					]),
+				},
+				closed,
+			),
+		),
+		outputs: Type.Array(Type.Object(entryFields, closed)),
+	},
+	closed,
+);
+const validator = Compile(RunCaptureSchema);
+
+export type RunCapture = Static<typeof RunCaptureSchema>;
+type Artifact = ReplayRecord["correction"]["original"];
+type Entry = RunCapture["outputs"][number];
+
+/** Verifies replay bytes and exact run entries using explicitly supplied, trusted historical captures. */
+export async function verifyReplayRunBindings(
+	record: ReplayRecord,
+	historicalCaptures: ReadonlyMap<string, Artifact>,
+	roots: ReadonlyMap<string, string>,
+): Promise<ReadonlyMap<Artifact, string>> {
+	const replayRun = record.status === "executed" ? record.run : undefined;
+	if (replayRun !== undefined) {
+		if (historicalCaptures.has(replayRun.id)) throw new Error("Replay run ID collides with a historical capture.");
+		for (const capture of historicalCaptures.values()) {
+			if (capture.root_id === replayRun.output_root_id)
+				throw new Error("Historical captures must be outside the replay output root.");
+		}
+	}
+	const paths = await verifyReplayArtifacts(record, roots, historicalCaptures.values());
+	const history = new Map<string, RunCapture>();
+	async function historicalRun(id: string): Promise<RunCapture> {
+		const cached = history.get(id);
+		if (cached) return cached;
+		const capture = await readCapture(id, historicalCaptures.get(id), paths);
+		history.set(id, capture);
+		return capture;
+	}
+
+	const { correction } = record;
+	const originalRun = await historicalRun(correction.original_run_id);
+	const original = { breakpoint_id: correction.breakpoint_id, artifact: correction.original };
+	await verifyInputSource(requireEntry(originalRun.inputs, original, originalRun.run_id, "input"));
+	if (record.status === "planned") return paths;
+
+	const replay = await readCapture(record.run.id, record.run.manifest, paths);
+	await verifyInputSource(
+		requireEntry(replay.inputs, { ...original, artifact: correction.replacement }, replay.run_id, "input"),
+	);
+	await compare(record.boundary_output, correction.breakpoint_id);
+	for (const comparison of record.downstream) await compare(comparison, comparison.breakpoint_id);
+	for (const comparison of record.controls) await compare(comparison, comparison.breakpoint_id);
+	return paths;
+
+	async function verifyInputSource({ source, breakpoint_id, artifact, locator }: RunCapture["inputs"][number]) {
+		if (source.kind !== "produced") return;
+
+		const producer = await historicalRun(source.run_id);
+		if (boundaryOrder(source.breakpoint_id) >= boundaryOrder(breakpoint_id)) {
+			throw new Error("Historical producer breakpoint must precede its consumer.");
+		}
+		requireEntry(
+			producer.outputs,
+			{ breakpoint_id: source.breakpoint_id, artifact, locator },
+			producer.run_id,
+			"output",
+		);
+	}
+
+	async function compare(
+		comparison: Extract<ReplayRecord, { status: "executed" }>["boundary_output"],
+		breakpoint_id: string,
+	) {
+		const historical = await historicalRun(comparison.baseline.run_id);
+		requireEntry(historical.outputs, { breakpoint_id, ...comparison.baseline }, historical.run_id, "output");
+		requireEntry(replay.outputs, { breakpoint_id, ...comparison.replay }, replay.run_id, "output");
+	}
+}
+
+function requireEntry<T extends Entry>(
+	entries: readonly T[],
+	expected: Entry,
+	runId: string,
+	direction: "input" | "output",
+): T {
+	const { breakpoint_id, artifact, locator } = expected;
+	let match: T | undefined;
+	for (const entry of entries) {
+		if (
+			entry.breakpoint_id === breakpoint_id &&
+			entry.locator === locator &&
+			entry.artifact.root_id === artifact.root_id &&
+			entry.artifact.path === artifact.path
+		) {
+			if (match)
+				throw new Error(
+					`Run ${runId} records an ambiguous ${direction} at ${breakpoint_id} for ${artifact.root_id}:${artifact.path}.`,
+				);
+			match = entry;
+		}
+	}
+	if (!match || match.artifact.sha256 !== artifact.sha256) {
+		throw new Error(
+			`Run ${runId} has no exact ${direction} at ${breakpoint_id} for ${artifact.root_id}:${artifact.path}.`,
+		);
+	}
+	return match;
+}
+
+const MAX_CAPTURE_BYTES = 1024 * 1024;
+
+async function readCapture(
+	id: string,
+	artifact: Artifact | undefined,
+	paths: ReadonlyMap<Artifact, string>,
+): Promise<RunCapture> {
+	const path = artifact && paths.get(artifact);
+	if (!artifact || !path) throw new Error(`Run ${id} has no verified capture.`);
+	return readRunCapture(path, id, artifact.sha256);
+}
+
+/** Reads a confined capture file and checks its digest and run identity before using its ledger. */
+export async function readRunCapture(path: string, id: string, expectedSha256: string): Promise<RunCapture> {
+	const bytes = await readArtifactBytes(path, MAX_CAPTURE_BYTES);
+	// Check the bytes being parsed even if the caller already streamed the file.
+	if (createHash("sha256").update(bytes).digest("hex") !== expectedSha256) {
+		throw new Error(`Run ${id} capture does not match its recorded SHA-256.`);
+	}
+	const value: unknown = JSON.parse(bytes.toString("utf8"));
+	if (!validator.Check(value)) throw new Error(`Run ${id} capture lacks an exact input/output ledger.`);
+	if (value.run_id !== id) throw new Error(`Run ${id} capture declares a different run ID.`);
+	return value;
+}

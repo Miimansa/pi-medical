@@ -21,8 +21,8 @@ later slices add evidence navigation, reviewed pilot traces and isolated replay.
    session-token URL. Filter records by
    APID, check and attribution state. Select an assertion and inspect its
    production and evaluator paths, causes, downstream effects, evidence, gaps,
-   proposed corrections and replay gaps. Structured correction/replay companion
-   rendering remains pending; the current replay panel reports not recorded.
+   proposed corrections and replay gaps. The detailed review shows saved replay
+   companions or reports that none are recorded.
 5. Investigate a frozen finding using the claims skills and generic file tools.
    Deterministic module adapters, a writer and isolated replay are planned.
    Review and validate append-only sidecars before interpreting their state.
@@ -57,6 +57,14 @@ ID/hash: corrected breakpoint and artifact, original/replacement input hashes,
 frozen downstream revisions/configuration, replay run/output identity and observed
 comparison. Do not silently extend the reviewed closed schema or invent replay
 fields in historical records. Render missing correction/replay as not recorded.
+
+The [version 1.0.0 companion schema and validator](packages/coding-agent/examples/extensions/miimansa-claims/replay-record.ts)
+distinguish planned corrections from executed comparisons and bind both to the
+exact attribution file. The [artifact verifier](packages/coding-agent/examples/extensions/miimansa-claims/replay-artifacts.ts)
+resolves companion references against explicit roots and checks file hashes and
+output isolation. The [run binding verifier](packages/coding-agent/examples/extensions/miimansa-claims/replay-run-binding.ts)
+joins these files against trusted captures of exact run inputs and outputs.
+Historical datasets without captured digests retain their provenance gaps.
 
 Evidence reference resolution must preserve run/evaluation/finding/instance IDs,
 hash convention, physical page convention, sparse membership and availability.
@@ -103,14 +111,14 @@ of this initial slice.
 
 | Task | Status | Remaining acceptance |
 | --- | --- | --- |
-| [Contracts](https://app.clickup.com/t/14yhyvne2zt) | Review | Executable versioned correction/replay companion contract and full runtime semantic validation |
+| [Contracts](https://app.clickup.com/t/14yhyvne2zt) | Review | Companion schema, artifact verification and run binding against captured ledgers implemented |
 | [Data onboarding](https://app.clickup.com/t/14yhyvne2zu) | Complete | Provider selection is delegated to Pi; claims setup is data-only |
 | [Branding](https://app.clickup.com/t/14yhyvne2zv) | Complete | Company terminal/browser design implemented |
 | [Stage adapters](https://app.clickup.com/t/14yhyvne2zx) | To do | Exact historical joins, APID artifact locators and source navigation |
-| [Viewer](https://app.clickup.com/t/14yhyvne2zy) | In progress | Evidence opening and structured correction/replay companion display |
+| [Viewer](https://app.clickup.com/t/14yhyvne2zy) | Review | Read-only companion display implemented; replay execution and dashboard handoff are separate |
 | [Skills](https://app.clickup.com/t/14yhyvne2zz) | Complete | Guidance delivered; enforced budgets are not implemented |
 | [Pilots](https://app.clickup.com/t/14yhyvne300) | In progress | Independent whole-rule/source review and historical provenance |
-| [Replay/dashboard](https://app.clickup.com/t/14yhyvne301) | To do | Companion schema, executor, observed comparisons and dashboard selection |
+| [Replay/dashboard](https://app.clickup.com/t/14yhyvne301) | To do | Executor, observed comparisons and dashboard selection |
 
 The parent remains in progress. The initial workbench is usable; completion of
 its UI and skills does not imply validated pilot conclusions or end-to-end

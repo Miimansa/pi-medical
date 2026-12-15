@@ -1,41 +1,13 @@
 // Coordinates claim navigation, the document workbench, and the detailed attribution review.
 import { mountWorkbench } from "./workbench.js";
+import { breakpointTitle as title, checkLabel, drillIntoPortfolio, filterPortfolio, indexPortfolio, rankPortfolio, stateLabel } from "./portfolio.js";
 const $ = (id) => document.getElementById(id);
-const titles = [
-	"Upload and cohort",
-	"Render and orient",
-	"OCR and alignment",
-	"Dedup and exclusion",
-	"Photo, film, quality",
-	"Card splitting",
-	"Preprocessing handoff",
-	"Prepare sources",
-	"Package and families",
-	"Model routing",
-	"Group and select",
-	"Classification output",
-	"Bind extraction jobs",
-	"Assemble pages",
-	"Generate and parse",
-	"Merge and repair",
-	"Extraction publication",
-	"Load documents",
-	"Canonicalize forms",
-	"Aggregate and package",
-	"Patient filtering",
-	"Rule activation/scope",
-	"Resolve and evaluate",
-	"Build finding",
-	"Quality adjustment",
-	"Persist verdict",
-];
-const evaluatorTitles = ["Freeze and bind rule", "Resolve/redact pages", "Observe and calculate", "Judge and audit"];
 let entries = [],
 	active,
 	selectedBoundary;
+let portfolio = [], inventoryCount = 0, groupFilter = { kind: "all" };
 const readable = (value) => value.replaceAll("_", " ");
 const order = (id) => Number(id.slice(1)) + (id.startsWith("E") ? 26 : 0);
-const title = (id) => (id.startsWith("E") ? evaluatorTitles[Number(id.slice(1)) - 1] : titles[Number(id.slice(1))]);
 
 function element(tag, text, className) {
 	const node = document.createElement(tag);
@@ -75,6 +47,8 @@ async function load() {
 		const [workspace, collection] = await Promise.all([get("api/workspace"), get("api/attributions")]);
 		$("workspace").textContent = workspace.name;
 		entries = collection.entries;
+		portfolio = indexPortfolio(entries);
+		inventoryCount = workspace.report.coverage.length;
 		const errors = [...workspace.report.errors, ...collection.errors];
 		if (errors.length) {
 			$("error").textContent = errors.join("\n");
@@ -82,7 +56,7 @@ async function load() {
 		}
 		renderCoverage(workspace.report.coverage);
 		const requested = new URLSearchParams(location.hash.slice(1)).get("attribution");
-		active = entries.find((entry) => entry.path === (active?.path || requested)) || entries[0];
+		active = entries.find((entry) => entry.path === (active?.path || requested));
 		selectedBoundary = active?.record.earliest_error?.breakpoint_id;
 		renderQueue();
 		renderDetail();
@@ -121,23 +95,31 @@ function renderCoverage(rows) {
 	container.append(wrap);
 }
 
-function renderQueue() {
-	const query = $("search").value.trim().toLowerCase(),
-		state = $("state").value;
-	const filtered = entries.filter(
-		({ record: r }) =>
-			(!state || r.state === state) &&
-			`${r.subject.apid || ""} ${r.subject.check_code || ""} ${r.subject.assertion} ${r.attribution_id}`
-				.toLowerCase()
-				.includes(query),
-	);
+function renderQueue({ revealActive = false } = {}) {
+	let query = $("search").value;
+	let cohort = filterPortfolio(portfolio, query, $("state").value, $("cause-evidence").value);
+	let filtered = drillIntoPortfolio(cohort, groupFilter).map((item) => item.entry);
+	if (revealActive && active && !filtered.includes(active)) {
+		clearFilters();
+		query = "";
+		cohort = portfolio;
+		filtered = portfolio.map((item) => item.entry);
+	}
+	if (active && !filtered.includes(active)) {
+		active = undefined;
+		selectedBoundary = undefined;
+		const hash = new URLSearchParams(location.hash.slice(1));
+		for (const key of ["attribution", "document", "stage"]) hash.delete(key);
+		history.replaceState(null, "", `${location.pathname}${location.search}${hash.size ? `#${hash}` : ""}`);
+	}
+	renderOverview(cohort);
 	$("records").replaceChildren();
 	if (!filtered.length)
 		paragraph(
 			$("records"),
 			entries.length
 				? "No matching findings."
-				: "No reviewed findings found. Select the review folder with /claims-setup.",
+				: "No attribution findings found. Select the review folder with /claims-setup.",
 			"muted",
 		);
 	const groups = new Map();
@@ -146,8 +128,10 @@ function renderQueue() {
 		if (!groups.has(apid)) groups.set(apid, []);
 		groups.get(apid).push(entry);
 	}
-	$("count").textContent = `${groups.size} claims / ${filtered.length} findings under review`;
-	for (const [apid, findings] of groups) {
+	$("count").textContent = `${groups.size} APID groups / ${filtered.length} findings shown`;
+	const sorted = [...groups].sort(([apidA, a], [apidB, b]) =>
+		($("queue-sort").value === "count" ? b.length - a.length : 0) || apidA.localeCompare(apidB));
+	for (const [apid, findings] of sorted) {
 		const group = element("details", undefined, "claim-group");
 		group.open = findings.some((entry) => entry.path === active?.path) || Boolean(query);
 		group.append(element("summary", `${apid} / ${findings.length} finding${findings.length === 1 ? "" : "s"}`));
@@ -157,7 +141,7 @@ function renderQueue() {
 		button.type = "button";
 		button.setAttribute("aria-pressed", String(active?.path === entry.path));
 		button.append(
-			element("strong", r.subject.check_code?.split(".").at(-1).replaceAll("_", " ").toUpperCase() || "Finding under review"),
+			element("strong", checkLabel(r.subject.check_code)),
 			element("small", readable(r.subject.assertion)),
 			element("span", stateLabel(r.state), `badge ${r.state}`),
 		);
@@ -175,6 +159,64 @@ function renderQueue() {
 	}
 }
 
+function renderOverview(cohort) {
+	const claims = new Set(cohort.map((item) => item.entry.record.subject.apid).filter(Boolean));
+	const counts = { demonstrated: 0, candidate: 0, unassigned: 0 };
+	const states = { confirmed: 0, probable: 0, multiple_cause: 0, unresolved: 0 };
+	for (const item of cohort) {
+		counts[item.evidence]++;
+		states[item.entry.record.state]++;
+	}
+	$("portfolio-count").textContent = `${cohort.length} of ${entries.length} imported findings · ${claims.size} APIDs in this cohort · ${inventoryCount} APIDs in file inventory`;
+	const metrics = $("portfolio-metrics");
+	metrics.replaceChildren();
+	for (const [label, count] of [["Findings", cohort.length], ["With demonstrated cause", counts.demonstrated], ["Candidate causes only", counts.candidate], ["No recorded cause", counts.unassigned]]) {
+		const card = element("div", undefined, "portfolio-metric");
+		card.append(element("dt", label), element("dd", String(count)));
+		metrics.append(card);
+	}
+	$("portfolio-states").textContent = Object.entries(states).map(([state, count]) => `${stateLabel(state)}: ${count}`).join(" · ");
+	const checkRows = rankPortfolio(cohort, "check");
+	const leadingChecks = checkRows.filter((row) => row.findings === checkRows[0].findings);
+	$("leading-check").textContent = checkRows.length
+		? `Most frequent check${leadingChecks.length > 1 ? "s" : ""}: ${leadingChecks.map((row) => row.label).join(", ")} · ${checkRows[0].findings} findings${leadingChecks.length > 1 ? " each" : ""}. Check frequency measures symptoms; causes are ranked separately.`
+		: "No findings match the cohort filters.";
+	const dimension = $("group-by").value;
+	$("ranking-note").textContent = dimension === "apid" || dimension === "check"
+		? "Each finding counts once per row. Demonstration describes saved cause evidence, independently of investigation status."
+		: "Each finding counts once per group. Groups may overlap. Stages and breakpoints use recorded causes, not downstream effects; issue classes use saved classifications. Missing causes remain visible.";
+	const body = $("ranking-body");
+	body.replaceChildren();
+	const rows = rankPortfolio(cohort, dimension);
+	$("ranking-empty").hidden = Boolean(rows.length);
+	for (const row of rows) {
+		const tr = element("tr");
+		const heading = element("th");
+		heading.scope = "row";
+		const button = element("button", row.label, "ranking-group");
+		button.type = "button";
+		button.setAttribute("aria-label", `Show ${row.findings} findings for ${row.label}`);
+		button.setAttribute("aria-pressed", String(groupFilter.kind === "group" && groupFilter.dimension === dimension && groupFilter.key === row.key));
+		button.addEventListener("click", () => {
+			groupFilter = { kind: "group", dimension, key: row.key };
+			active = undefined;
+			history.replaceState(null, "", `${location.pathname}${location.search}`);
+			renderQueue();
+			renderDetail();
+			$("claim-navigation").open = true;
+			$("count").scrollIntoView({ block: "nearest" });
+			$("records").querySelector("summary")?.focus();
+		});
+		heading.append(button);
+		tr.append(heading);
+		for (const value of [row.findings, row.apids, row.demonstrated, row.candidate, row.unassigned]) tr.append(element("td", String(value)));
+		body.append(tr);
+	}
+	const selected = groupFilter.kind === "group" ? rankPortfolio(cohort, groupFilter.dimension).find((row) => row.key === groupFilter.key) : undefined;
+	$("active-group").textContent = groupFilter.kind === "group" ? `Showing group: ${selected?.label ?? "No matching group"}` : "Showing all cohort findings";
+	$("clear-filters").disabled = !$("search").value && !$("state").value && $("cause-evidence").value === "all" && groupFilter.kind === "all";
+}
+
 function renderTechnical(detail) {
 	detail.replaceChildren();
 	if (!active) {
@@ -184,7 +226,8 @@ function renderTechnical(detail) {
 	}
 	const r = active.record;
 	const badges = element("div", undefined, "badges");
-	for (const text of [r.state, ...r.origin_classes]) badges.append(element("span", readable(text), `badge ${text}`));
+	badges.append(element("span", stateLabel(r.state), `badge ${r.state}`));
+	for (const text of r.origin_classes) badges.append(element("span", readable(text), `badge ${text}`));
 	detail.append(badges, element("h2", r.subject.assertion));
 	paragraph(detail, `${r.attribution_id} / ${readable(r.basis)}`, "mono");
 	paragraph(
@@ -197,8 +240,9 @@ function renderTechnical(detail) {
 		trace,
 		r.earliest_error
 			? `${r.earliest_error.breakpoint_id}: ${r.earliest_error.assertion}`
-			: "No earliest error demonstrated.",
+			: "No earliest error boundary recorded.",
 	);
+	if (r.earliest_error) paragraph(trace, "Recorded earliest boundary; cause demonstration is listed separately below.", "muted");
 	if (r.earliest_error) paragraph(trace, r.earliest_error.root_cause_ceiling, "muted");
 	drawGraph(trace, r);
 	paragraph(
@@ -224,7 +268,7 @@ function renderTechnical(detail) {
 		causes,
 		relevant.map(
 			(cause) =>
-				`${readable(cause.role)} / ${readable(cause.origin_class)} / ${cause.demonstrated ? "demonstrated" : "not demonstrated"}: ${cause.claim} Evidence: ${cause.evidence_ids.join(", ") || "none"}.`,
+				`${cause.role === "earliest_demonstrated" && !cause.demonstrated ? "candidate origin" : readable(cause.role)} / ${readable(cause.origin_class)} / ${cause.demonstrated ? "demonstrated" : "not demonstrated"}: ${cause.claim} Evidence: ${cause.evidence_ids.join(", ") || "none"}.`,
 		),
 	);
 	const outcome = panel(detail, "Outcome and explanation");
@@ -233,11 +277,7 @@ function renderTechnical(detail) {
 		`Independent rule: ${r.independent_rule_outcome ?? "not recorded"}`,
 		`Explanation error: ${r.explanation_error ?? "not recorded"}`,
 	]);
-	const replay = panel(detail, "Corrected boundary and replay");
-	paragraph(
-		replay,
-		"Not recorded in attribution schema 1.0.0. Correction/replay companion records are not supported by this first viewer slice. No replay result is inferred.",
-	);
+	void renderReplay(panel(detail, "Corrected boundary and replay"), active.path);
 	const evidence = panel(detail, "Evidence references");
 	for (const item of r.evidence) {
 		const block = element("div", undefined, "evidence");
@@ -262,8 +302,128 @@ function renderTechnical(detail) {
 	paragraph(detail, `Record: ${active.path}\nSHA-256: ${active.sha256}`, "mono");
 }
 
-function stateLabel(state) {
-    return { confirmed: "Reviewed", probable: "Likely cause", multiple_cause: "Multiple causes", unresolved: "Unresolved" }[state] || readable(state);
+async function renderReplay(section, attribution) {
+	const content = element("div", "Loading replay records…");
+	section.append(content);
+	try {
+		const { records, errors } = await get(`api/replay-companions?${new URLSearchParams({ attribution })}`);
+		if (!content.isConnected) return;
+		content.replaceChildren();
+		if (errors.length) list(content, errors);
+		if (!records.length) {
+			paragraph(content, errors.length ? "No valid replay record could be loaded." : "Not recorded. No replay result is inferred.", "muted");
+			return;
+		}
+		paragraph(content, "Saved records linked to this attribution. The viewer does not verify artifact bytes or run provenance, or execute corrections.", "notice");
+		for (const record of records) {
+			const block = element("div", undefined, "evidence");
+			const { correction } = record;
+			block.append(element("h4", `${record.status === "planned" ? "Planned" : "Executed (recorded)"} · ${correction.breakpoint_id} / ${title(correction.breakpoint_id)}`, "mono"));
+			paragraph(block, `Record: ${record.replay_record_id}`, "mono");
+			paragraph(block, correction.scope);
+			paragraph(block, `Original run: ${correction.original_run_id}`, "mono");
+			artifactReference(block, "Original input", correction.original);
+			artifactReference(block, "Replacement input", correction.replacement);
+			block.append(element("h5", "Downstream pins"));
+			for (const pin of record.pins) {
+				paragraph(block, `${pin.component} · ${pin.code_revision}`, "mono");
+				artifactReference(block, "Config", pin.config);
+				artifactReference(block, "Policy", pin.policy);
+			}
+			if (record.status === "executed") {
+				paragraph(block, `Replay run: ${record.run.id} · output root: ${record.run.output_root_id}`, "mono");
+				artifactReference(block, "Run manifest", record.run.manifest);
+				replayComparison(block, "Corrected boundary output", record.boundary_output);
+				for (const [label, comparisons] of [["Downstream comparisons", record.downstream], ["Controls", record.controls]]) {
+					block.append(element("h5", label));
+					if (!comparisons.length) paragraph(block, "None recorded.", "muted");
+					for (const comparison of comparisons) replayComparison(block, comparison.breakpoint_id, comparison);
+				}
+			} else paragraph(block, "No execution recorded.", "muted");
+			block.append(element("h5", "Replay evidence gaps"));
+			list(block, record.gaps.map((gap) => `${gap.artifact_or_link}: ${gap.impact} Next: ${gap.closure}`));
+			content.append(block);
+		}
+	} catch (error) {
+		content.textContent = `Replay records unavailable. ${error.message}`;
+	}
+}
+
+function artifactReference(parent, label, artifact, locator) {
+	paragraph(parent, `${label}: ${artifact.root_id}:${artifact.path}${locator ? ` · ${locator}` : ""} · SHA-256: ${artifact.sha256}`, "mono");
+}
+
+function replayComparison(parent, label, comparison) {
+	paragraph(parent, `${label} · ${readable(comparison.outcome)}: ${comparison.observation}`);
+	const sides = element("div", undefined, "comparison");
+	const baseline = element("div");
+	const replay = element("div");
+	artifactReference(baseline, `Before (${comparison.baseline.run_id})`, comparison.baseline.artifact, comparison.baseline.locator);
+	artifactReference(replay, "After", comparison.replay.artifact, comparison.replay.locator);
+	sides.append(baseline, replay);
+	parent.append(sides);
+}
+
+function renderEngineNavigation(detail, engine, attribution) {
+	const section = panel(detail, "Historical engine output");
+	if (engine.kind === "unresolved") {
+		paragraph(section, `Unresolved. ${engine.reason}`, "muted");
+		return;
+	}
+	paragraph(section, `Verified engine output · ${engine.runId}`, "mono");
+	paragraph(section, `SHA-256: ${engine.sha256}`, "mono");
+	section.append(artifactLink(attribution, engine.artifactId, "Open verified engine output"));
+	paragraph(section, "Verified extraction links match the recorded B17 input bytes. Inferred links match the document path only. Neither verifies how the extraction was produced.", "notice");
+	if (engine.captureIssue) paragraph(section, engine.captureIssue, "muted");
+	if (!engine.inputs.length) paragraph(section, "No extraction documents named in the finding evidence.", "muted");
+	for (const input of engine.inputs) {
+		const block = element("div", undefined, "evidence");
+		paragraph(block, `${input.instanceId} · ${input.sourcePath}`, "mono");
+		if (input.kind === "verified") {
+			paragraph(block, `B17 input SHA-256: ${input.sha256}`, "mono");
+			block.append(artifactLink(attribution, input.artifactId, "Open verified extraction input"));
+		} else if (input.kind === "inferred") block.append(artifactLink(attribution, input.artifactId, "Open inferred extraction file"));
+		else paragraph(block, `Unresolved. ${input.reason}`, "muted");
+		section.append(block);
+	}
+}
+
+function artifactLink(attribution, id, label) {
+	const anchor = element("a", label);
+	anchor.href = `api/artifact?${new URLSearchParams({ attribution, id })}`;
+	anchor.target = "_blank";
+	anchor.rel = "noopener";
+	return anchor;
+}
+
+function renderSourceLineage(detail, lineage, attribution) {
+	const section = panel(detail, "Original and redacted sources");
+	if (lineage.kind === "unresolved") {
+		paragraph(section, `Unresolved. ${lineage.reason}`, "muted");
+		return;
+	}
+	paragraph(section, `Source manifest: ${lineage.manifestId} · source run: ${lineage.sourceRunId}`, "mono");
+	paragraph(section, "Pairs are recorded by the evaluator’s source manifest. Matching both file hashes does not verify how the redaction was created or establish a page mapping to the original.", "notice");
+	if (!lineage.pairs.length) paragraph(section, "No redacted sources selected in this manifest.", "muted");
+	for (const pair of lineage.pairs) {
+		const block = element("div", undefined, "evidence");
+		block.append(element("h4", pair.name, "mono"));
+		paragraph(block, `Attachment: ${pair.attachmentId ?? "not recorded"} · selected redacted pages: ${pair.pages.join(", ") || "none recorded"}`, "mono");
+		if (pair.splitParent) paragraph(block, `Recorded split parent: ${pair.splitParent}`, "mono");
+		if (pair.kind === "unresolved") paragraph(block, `Unresolved. ${pair.reason}`, "muted");
+		else {
+			paragraph(block, "Recorded pair · both file hashes verified", "muted");
+			const files = element("div", undefined, "comparison");
+			for (const [label, file] of [["Open verified original", pair.raw], ["Open verified redacted", pair.redacted]]) {
+				const item = element("div");
+				item.append(artifactLink(attribution, file.artifactId, label));
+				paragraph(item, `SHA-256: ${file.sha256}`, "mono");
+				files.append(item);
+			}
+			block.append(files);
+		}
+		section.append(block);
+	}
 }
 
 let disposeWorkbench;
@@ -275,7 +435,7 @@ async function renderDetail() {
     detail.replaceChildren();
     if (!active) {
         detail.append(element("h2", "No finding selected"));
-        paragraph(detail, "Select a claim and finding to open its traceback.");
+        paragraph(detail, "Choose a ranked group, then select a finding from the matching APIDs to inspect its saved evidence.");
         return;
     }
     const entry = active;
@@ -294,6 +454,8 @@ async function renderDetail() {
     try {
         const data = await get(`api/journey?${new URLSearchParams({ attribution: entry.path })}`);
         if (active !== entry || !workbench.isConnected) return;
+        renderEngineNavigation(technicalBody, data.engine, entry.path);
+        renderSourceLineage(technicalBody, data.sourceLineage, entry.path);
         disposeWorkbench = mountWorkbench(workbench, entry, data);
     } catch (error) {
         if (!loading.isConnected) return;
@@ -389,16 +551,39 @@ function drawGraph(parent, record) {
 	parent.append(scroll);
 }
 
-$("search").addEventListener("input", renderQueue);
-$("state").addEventListener("change", renderQueue);
+function applyFilters() {
+	const previous = active;
+	renderQueue();
+	if (previous !== active) renderDetail();
+}
+
+function clearFilters() {
+	$("search").value = "";
+	$("state").value = "";
+	$("cause-evidence").value = "all";
+	groupFilter = { kind: "all" };
+}
+
+$("search").addEventListener("input", applyFilters);
+$("state").addEventListener("change", applyFilters);
+$("cause-evidence").addEventListener("change", applyFilters);
+$("queue-sort").addEventListener("change", () => renderQueue());
+$("group-by").addEventListener("change", () => {
+	groupFilter = { kind: "all" };
+	applyFilters();
+});
+$("clear-filters").addEventListener("click", () => {
+	clearFilters();
+	applyFilters();
+});
 $("refresh").addEventListener("click", load);
 window.addEventListener("hashchange", () => {
 	const path = new URLSearchParams(location.hash.slice(1)).get("attribution");
 	const entry = entries.find((item) => item.path === path);
-	if (entry && entry !== active) {
+	if (entry !== active) {
 		active = entry;
-		selectedBoundary = entry.record.earliest_error?.breakpoint_id;
-		renderQueue();
+		selectedBoundary = entry?.record.earliest_error?.breakpoint_id;
+		renderQueue({ revealActive: true });
 		renderDetail();
 	}
 });

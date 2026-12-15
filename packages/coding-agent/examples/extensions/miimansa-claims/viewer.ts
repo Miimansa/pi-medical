@@ -6,6 +6,7 @@ import { hostname, networkInterfaces } from "node:os";
 import { confinedPath, readAttributions } from "./attribution.ts";
 import { findingJourney } from "./journey.ts";
 import { replayArtifacts } from "./replay.ts";
+import { readReplayCompanions } from "./replay-companions.ts";
 import { type ClaimsWorkspace, inspectWorkspace } from "./workspace.ts";
 
 export interface ClaimsViewer {
@@ -20,6 +21,7 @@ export async function startViewer(workspace: ClaimsWorkspace): Promise<ClaimsVie
 	const staticFiles = new Map([
 		["", ["index.html", "text/html; charset=utf-8"]],
 		["app.js", ["app.js", "text/javascript; charset=utf-8"]],
+		["portfolio.js", ["portfolio.js", "text/javascript; charset=utf-8"]],
 		["workbench.js", ["workbench.js", "text/javascript; charset=utf-8"]],
 		["style.css", ["style.css", "text/css; charset=utf-8"]],
 		["workbench.css", ["workbench.css", "text/css; charset=utf-8"]],
@@ -76,12 +78,22 @@ export async function startViewer(workspace: ClaimsWorkspace): Promise<ClaimsVie
 			} else if (route === "api/attributions") {
 				response.setHeader("Content-Type", "application/json");
 				response.end(JSON.stringify(await readAttributions(workspace.roots.attributions)));
-			} else if (route === "api/replay" || route === "api/artifact" || route === "api/journey") {
+			} else if (
+				route === "api/replay" ||
+				route === "api/artifact" ||
+				route === "api/journey" ||
+				route === "api/replay-companions"
+			) {
 				const params = new URL(request.url ?? "/", "http://localhost").searchParams;
 				const collection = await readAttributions(workspace.roots.attributions);
 				const entry = collection.entries.find((item) => item.path === params.get("attribution"));
 				if (!entry) {
 					response.writeHead(404).end("Record not found");
+					return;
+				}
+				if (route === "api/replay-companions") {
+					response.setHeader("Content-Type", "application/json");
+					response.end(JSON.stringify(await readReplayCompanions(workspace.roots.attributions, entry)));
 					return;
 				}
 				if (route === "api/journey") {

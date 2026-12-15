@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Starts Miimansa-Pi from this checkout, including through an installed symlink.
+set -euo pipefail
+
+launcher_path="${BASH_SOURCE[0]}"
+while [[ -L "$launcher_path" ]]; do
+  launcher_dir="$(cd -P -- "$(dirname -- "$launcher_path")" && pwd)"
+  launcher_path="$(readlink "$launcher_path")"
+  [[ "$launcher_path" = /* ]] || launcher_path="$launcher_dir/$launcher_path"
+done
+repo_root="$(cd -P -- "$(dirname -- "$launcher_path")" && pwd)"
+cli="$repo_root/packages/coding-agent/dist/bundle/cli.js"
+
+if [[ ! -f "$cli" ]]; then
+  echo "Miimansa-Pi is not built. Run: bash \"$repo_root/install.sh\"" >&2
+  exit 1
+fi
+
+exec node "$cli" -e "$repo_root/packages/coding-agent/examples/extensions/miimansa-claims" "$@"

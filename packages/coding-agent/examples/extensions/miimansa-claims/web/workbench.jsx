@@ -1,7 +1,7 @@
 // Finding-first traceback and document dossiers built with local shadcn/ui components.
 import * as React from "react";
 import { createRoot } from "react-dom/client";
-import { AlertTriangle, ArrowDown, Check, ChevronRight, FileImage, FileJson, Files, Link2, Maximize2, ScanText, Search, Split, Tags } from "lucide-react";
+import { AlertTriangle, ArrowDown, Check, ChevronRight, FileImage, FileJson, Files, Maximize2, ScanText, Search, Split, Tags } from "lucide-react";
 import { Badge, Button, Card, CardHeader, CardTitle, Tabs, TabsContent, TabsList, TabsTrigger } from "./ui.jsx";
 
 const stages = [
@@ -22,9 +22,11 @@ export function mountWorkbench(container, entry, data) {
 
 function Workbench({ entry, data }) {
 	const params = new URLSearchParams(location.hash.slice(1));
-	const [documentId, setDocumentId] = React.useState(params.get("document") || data.documents[0]?.id);
+	const savedDocument = params.get("attribution") === entry.path ? params.get("document") : null;
+	const [documentId, setDocumentId] = React.useState(savedDocument || data.documents[0]?.id);
+	const originDocumentIds = new Set(data.candidates.flatMap((candidate) => candidate.documentIds));
 	const [stage, setStage] = React.useState(params.get("stage") || "extraction");
-	const [library, setLibrary] = React.useState(false);
+	const [library, setLibrary] = React.useState(true);
 	const [documentSearch, setDocumentSearch] = React.useState("");
 	const doc = data.documents.find((item) => item.id === documentId) || data.documents[0];
 	const artifacts = React.useMemo(() => new Map(data.artifacts.map((item) => [item.id, item])), [data]);
@@ -56,8 +58,7 @@ function Workbench({ entry, data }) {
 		ocr: ocr.state === "loaded" ? recognizedDate || short(recognizedText.slice(excerptStart).replaceAll("\n", " "), 90) : ocrId ? "Loading saved text…" : "No linked OCR",
 		source: source ? doc.filename : "Source unavailable",
 	};
-	const documentList = data.documents.filter((item) => item.referenced || item.id === doc?.id).slice(0, 6);
-	if (doc && !documentList.includes(doc)) documentList.push(doc);
+	const documentList = data.documents.filter((item) => item.referenced);
 	const shownDocuments = library ? data.documents.filter((item) => item.filename.toLowerCase().includes(documentSearch.toLowerCase())) : documentList;
 	return <>
 		<div className="finding-heading">
@@ -78,14 +79,16 @@ function Workbench({ entry, data }) {
 			</Card>)}
 		</div>
 		{candidates.length > 0 && <div className="candidate-strip"><AlertTriangle aria-hidden="true" size={18} /><div><strong>{candidates[0].title}</strong><span>{short(candidates[0].claim, 175)}</span></div><Badge variant={candidates[0].demonstrated ? "success" : "warning"}>{candidates[0].demonstrated ? "Recorded" : "Possible"}</Badge></div>}
-		<div className="document-toolbar"><h3><Files size={18} aria-hidden="true" />Document dossier</h3><Button variant="ghost" onClick={() => setLibrary(!library)} aria-expanded={library}>{library ? "Relevant documents" : "Browse claim documents"}</Button></div>
+		<div className="document-toolbar"><h3><Files size={18} aria-hidden="true" />Document dossier</h3><Button variant="ghost" onClick={() => setLibrary(!library)} aria-expanded={library}>{library ? "Mentioned documents only" : "Browse all APID documents"}</Button></div>
+		<p className="scope-note">Mentioned links come from explicit finding references. Inferred links use available APID files, relative paths, or paired traceability files; they do not establish what the historical check read.</p>
+		{originDocumentIds.size > 0 && <p className="scope-note">Yellow documents with a warning icon are linked to a possible error origin. They are shown first; the link does not confirm a defect in the document.</p>}
 		{library && <label className="document-search"><Search size={16} aria-hidden="true" /><span className="sr-only">Find a document</span><input type="search" value={documentSearch} onChange={(event) => setDocumentSearch(event.target.value)} placeholder="Find a document by filename" /></label>}
 		<div className="document-chips" aria-label="Documents for this finding">
-			{shownDocuments.map((item) => <Button key={item.id} className="document-chip" aria-pressed={item.id === doc?.id} onClick={() => select(item.id)} title={item.filename}><FileImage size={16} aria-hidden="true" /><span>{item.filename}</span>{item.referenced && <Link2 size={14} aria-label="Referenced in this finding" />}</Button>)}
+			{shownDocuments.map((item) => <Button key={item.id} className={`document-chip${originDocumentIds.has(item.id) ? " is-possible-origin" : ""}`} aria-pressed={item.id === doc?.id} onClick={() => select(item.id)} title={`${item.filename}${originDocumentIds.has(item.id) ? " — Possible origin: linked to an error hypothesis" : ""}`}><FileImage size={16} aria-hidden="true" /><span>{item.filename}</span>{originDocumentIds.has(item.id) && <AlertTriangle size={16} aria-label="Possible origin" />}<Badge variant={item.referenced ? "success" : "outline"}>{item.referenced ? "Mentioned" : "Inferred"}</Badge></Button>)}
 			{!shownDocuments.length && <p className="muted">No documents match this search.</p>}
 		</div>
 		{doc ? <Card className="dossier" key={doc.id}>
-			<CardHeader className="dossier-heading"><div><CardTitle>{doc.filename}</CardTitle><p>Image, text, classification, and fields for this document.</p></div><Badge variant={doc.referenced ? "success" : "outline"}>{doc.referenced ? "Finding evidence" : "Claim document"}</Badge></CardHeader>
+			<CardHeader className="dossier-heading"><div><CardTitle>{doc.filename}</CardTitle><p>Image, text, classification, and fields for this document.</p></div><Badge variant={doc.referenced ? "success" : "outline"}>{doc.referenced ? "Mentioned" : "Inferred"}</Badge></CardHeader>
 			<div className="dossier-body">
 				<div className="source-workspace"><div className="source-toolbar"><span><FileImage size={16} aria-hidden="true" />Submitted file</span>{source && <a href={artifactUrl(sourceId)} target="_blank" rel="noopener"><Maximize2 size={16} aria-hidden="true" /><span>Open original</span></a>}</div><SourcePreview doc={doc} artifacts={artifacts} artifactUrl={artifactUrl} /></div>
 				<div className="document-details"><Tabs value={stage} onValueChange={(value) => select(doc.id, value)}>
@@ -96,7 +99,7 @@ function Workbench({ entry, data }) {
 					<TabsContent value="classification"><h4>How this document was classified</h4>{doc.classifications.length ? doc.classifications.map((item, index) => <div className="classification-row" key={`${item.artifactId}-${index}`}><div><Badge variant="outline"><Tags size={14} aria-hidden="true" />{clean(item.label)}</Badge>{item.pages && <span className="muted">{item.pages}</span>}</div><p>{item.reasoning || "No reasoning was saved."}</p><a href={artifactUrl(item.artifactId)} target="_blank" rel="noopener">Classification JSON</a></div>) : <Empty title="Classification not linked" text="No saved classification names this file. A document type was not guessed." />}</TabsContent>
 					<TabsContent value="ocr"><div className="section-heading"><h4>Text read from this page</h4><Badge><ScanText size={14} aria-hidden="true" />OCR</Badge></div><TextPreview state={ocr} />{ocrId && <a href={artifactUrl(ocrId)} target="_blank" rel="noopener">Open OCR file</a>}<h4 className="split-heading"><Split size={16} aria-hidden="true" />Card separation</h4>{data.splitting.length ? data.splitting.map((id) => <ArtifactDetails key={id} id={id} artifactUrl={artifactUrl} label="Inspect claim-level splitting log" />) : <p className="muted">No saved splitting log. This does not establish whether splitting occurred.</p>}</TabsContent>
 					<TabsContent value="check"><h4>What the check read from this file</h4>{doc.checkFields.length ? <FieldTable fields={doc.checkFields} /> : <p className="scope-note">The frozen finding does not name any inputs from this file.</p>}<h4>Saved measurement and result</h4><p>{data.check.explanation}</p><FieldTable fields={data.check.fields} /><p className="scope-note">Measurement is claim-level. File inputs above are linked by source filenames recorded in the frozen finding.</p>{data.check.artifactId && <a href={artifactUrl(data.check.artifactId)} target="_blank" rel="noopener">Open frozen finding JSON</a>}</TabsContent>
-					<TabsContent value="source"><h4>Files linked to this document</h4><FileList ids={[...doc.sources, ...doc.ocr, ...doc.extractions.map((item) => item.artifactId), ...new Set(doc.classifications.map((item) => item.artifactId))]} artifacts={artifacts} artifactUrl={artifactUrl} /><p className="scope-note">Links use explicit source filenames and exact OCR filename matches. Current files do not prove which bytes were used in a historical run.</p></TabsContent>
+					<TabsContent value="source"><h4>Files linked to this document</h4><FileList ids={[...doc.sources, ...doc.ocr, ...doc.extractions.flatMap((item) => item.filledArtifactId ? [item.artifactId, item.filledArtifactId] : [item.artifactId]), ...new Set(doc.classifications.map((item) => item.artifactId))]} artifacts={artifacts} artifactUrl={artifactUrl} /><p className="scope-note">Inferred links use APID inventory and paired extraction/traceability files. Current files do not prove which bytes were used in a historical run.</p></TabsContent>
 				</Tabs></div>
 			</div>
 		</Card> : <Empty title="No document links available" text="The saved evidence does not identify source files. The review and file library remain available below." />}
@@ -135,7 +138,7 @@ function SourcePreview({ doc, artifacts, artifactUrl }) {
 }
 
 function Extraction({ extraction, artifacts, artifactUrl }) {
-	return <div className="extraction-instance"><p className="extraction-instance-name"><FileJson size={16} aria-hidden="true" /><span title={artifacts.get(extraction.artifactId)?.path}>{artifacts.get(extraction.artifactId)?.path.split("/").at(-2) || "Saved extraction"}</span></p>{extraction.sourceFiles.length > 1 && <p className="scope-note">Combined extraction from {extraction.sourceFiles.length} source files. Fields may refer to any of these pages.</p>}<FieldTable fields={extraction.fields} /><a href={artifactUrl(extraction.artifactId)} target="_blank" rel="noopener">Open extraction JSON</a></div>;
+	return <div className="extraction-instance"><p className="extraction-instance-name"><FileJson size={16} aria-hidden="true" /><span title={artifacts.get(extraction.artifactId)?.path}>{artifacts.get(extraction.artifactId)?.path.split("/").at(-2) || "Saved extraction"}</span></p>{extraction.sourceFiles.length > 1 && <p className="scope-note">Combined extraction from {extraction.sourceFiles.length} source files. Fields may refer to any of these pages.</p>}<FieldTable fields={extraction.fields} />{extraction.filledArtifactId && <p><a href={artifactUrl(extraction.filledArtifactId)} target="_blank" rel="noopener">Open filled JSON</a> <Badge variant="outline">Inferred pairing</Badge></p>}<a href={artifactUrl(extraction.artifactId)} target="_blank" rel="noopener">Open extraction and traceability JSON</a></div>;
 }
 
 function FieldTable({ fields }) {
@@ -167,7 +170,7 @@ function ArtifactDetails({ id, artifactUrl, label }) {
 }
 
 function FileList({ ids, artifacts, artifactUrl }) {
-	return <ul className="file-list">{ids.map((id) => { const artifact = artifacts.get(id); return artifact ? <li key={id}><FileJson size={16} aria-hidden="true" /><a href={artifactUrl(id)} target="_blank" rel="noopener"><span>{artifact.path.split("/").at(-1)}</span><small>{artifact.stage}</small></a></li> : null; })}</ul>;
+	return <ul className="file-list">{ids.map((id) => { const artifact = artifacts.get(id); return artifact ? <li key={id}><FileJson size={16} aria-hidden="true" /><a href={artifactUrl(id)} target="_blank" rel="noopener"><span>{artifact.path.split("/").at(-1)}</span><small>{artifact.stage} · {artifact.evidenceIds.length ? "Mentioned" : "Inferred"}</small></a></li> : null; })}</ul>;
 }
 
 function Empty({ title, text }) { return <div className="empty-state"><Files size={24} aria-hidden="true" /><strong>{title}</strong><p>{text}</p></div>; }

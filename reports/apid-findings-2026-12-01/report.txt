@@ -1,0 +1,138 @@
+APID findings and engineering assignment report
+Snapshot: 1 December 2026 | Workspace: test
+
+Decision: prioritize Clinical Checks operand/rule resolution and LIFT bill extraction. Run historical reproduction and lineage capture alongside those fixes. Treat the backlog below as proposed team assignments; owners are functional teams, not confirmed individual assignees.
+
+Scope and evidence
+Scanned all 255 JSON files under the configured attribution root: 252 attribution records, three non-record JSONs skipped, no parse errors, no duplicate attribution IDs. Records cover 99 APIDs. The configured cohort contains 163 APIDs; attribution presence does not establish complete review of each APID.
+111 records are probable and 141 unresolved; none is confirmed. 26 findings contain at least one cause marked demonstrated, 85 have candidate causes only, and 141 have no recorded cause. A demonstrated cause flag is a saved assessment, not a reproduced defect or completed correction. 208 records use documented historical review and 44 structural artifact review.
+This is a selected finding queue, not all evaluated checks or claims. Counts are workload signals, not false-positive rates or expected accuracy gains. Explanation errors do not establish whole-rule false positives. No new pixel/source verification, schema certification, historical code binding, or corrected replay was performed for this report.
+
+Pipeline prioritization (distinct findings per pipeline; overlapping groups must not be added)
+Clinical Checks: 86 findings / 56 APIDs; 19 findings with a cause marked demonstrated in this pipeline, 67 candidate-only.
+LIFT extraction: 26 findings / 19 APIDs; 10 findings with a cause marked demonstrated in this pipeline, 16 candidate-only.
+Independent evaluator: 4 findings / 2 APIDs; 0 findings with a cause marked demonstrated in this pipeline, 4 candidate-only.
+Preprocessing/OCR: 0 findings / 0 APIDs; 0 findings with a cause marked demonstrated in this pipeline, 0 candidate-only.
+Classification: 0 findings / 0 APIDs; 0 findings with a cause marked demonstrated in this pipeline, 0 candidate-only.
+No recorded preprocessing/classification cause is not evidence that these stages are defect-free. Do not assign upstream fixes based solely on downstream propagation or missing coverage.
+
+Recorded potential breakpoints (D = saved demonstrated cause, C = candidate-only)
+B22 Resolve and evaluate | Clinical Checks | 72 findings | 47 APIDs | D 13 | C 59
+B15 Merge and repair | LIFT extraction | 15 findings | 11 APIDs | D 7 | C 8
+B23 Build finding | Clinical Checks | 13 findings | 9 APIDs | D 5 | C 8
+B14 Generate and parse | LIFT extraction | 7 findings | 6 APIDs | D 3 | C 4
+B16 Extraction publication | LIFT extraction | 4 findings | 2 APIDs | D 0 | C 4
+E03 Observe and calculate | Independent evaluator | 3 findings | 1 APIDs | D 0 | C 3
+B25 Persist verdict | Clinical Checks | 1 findings | 1 APIDs | D 0 | C 1
+B24 Quality adjustment | Clinical Checks | 1 findings | 1 APIDs | D 1 | C 0
+E04 Judge and audit | Independent evaluator | 1 findings | 1 APIDs | D 0 | C 1
+
+Engineering work packages
+P1 means start first based on volume, evidence, or dependency. P2 follows reproduction of the high-volume paths. These priorities do not estimate clinical severity or effort. Mechanism packages are qualitative proposals from cause descriptions, not newly measured clusters; boundary totals must not be presented as counts for an individual package.
+
+CC-01 [P1] Billing applicability and category resolution
+Proposed owner: Clinical Checks | Boundaries: B22
+Checks: B1_012, B1_013
+Examples: AP12131297; AP12343942; AP12666267; AP12102291
+Problem: Named standalone charges with null parent_category become zero category sums or missing-operand flags; cost declarations can be treated as itemized bills.
+Work: Reproduce separately: named-charge category fallback, standalone cost declaration, printed gross availability, and row/subtotal roles. Implement the authoritative rule branches; preserve genuine missing-operand flags.
+Acceptance: Named charges reconcile when allowed; cost declarations take the specified not-applicable branch; ambiguous row/group roles remain reviewable. Verify real itemized mismatches still flag/fail.
+
+CC-02 [P1] Hospital identity and field-role comparison
+Proposed owner: Clinical Checks | Boundaries: B22
+Checks: ENC_024
+Examples: AP12063941; AP12089814; AP12080600; AP12247807
+Problem: Literal/token comparison and treating-hospital versus trust/network-field selection can report mismatches for matching institutions.
+Work: Bind compared fields and institution roles; apply supported aliases, abbreviations, and generic-word rules with traceable match reasons.
+Acceptance: Known same-institution examples satisfy the rule; distinct hospitals and unsupported aliases remain mismatches or unresolved; do not collapse separate episode/IP inconsistencies.
+
+EXT-01 [P1] Bill row semantics and merge provenance
+Proposed owner: LIFT extraction | Boundaries: B14, B15
+Checks: B1_012, B1_013
+Examples: AP12061329; AP12225841; AP12024420
+Problem: One combined declaration becomes two rows (61572 versus 30786); laboratory result rows become billed items; printed department/category context can disappear.
+Work: Compare raw generation, parsed output, and merge output before selecting the fix boundary. Retain source row/page identity and distinguish billed rows, results, declarations, and subtotals.
+Acceptance: The combined declaration is represented once; lab results are excluded from billed rows; printed category context survives; genuine separate repeated charges remain separate.
+
+OBS-01 [P1] Historical lineage and corrected replay
+Proposed owner: Clinical Checks + LIFT extraction + evaluation platform | Boundaries: B14–B25, E01–E04
+Checks: All affected checks
+Examples: All cause-bearing cases; start with CC-01 and EXT-01 examples
+Problem: Current artifacts and shared APID/root paths do not prove which producer revision or operand the historical check consumed.
+Work: Persist run/revision IDs, effective rule and overrides, source hashes, extraction instance, selected operands, intermediate evaluation, and final finding. Replay one corrected boundary as a new immutable run.
+Acceptance: One example links source → extraction → consumed operand → evaluation → persisted verdict by exact identities. Original output stays intact; corrected run records verdict and explanation separately.
+
+CC-03 [P2] Date parsing and date-role selection
+Proposed owner: Clinical Checks + LIFT extraction | Boundaries: B22, B14
+Checks: T1_007, T1_009, ENC_011
+Examples: AP12201664; AP12132336; AP12646111
+Problem: Valid dotted short-year dates can be rejected; extraction can emit malformed dates; D.O.S or discharge dates can be assigned admission/charge roles.
+Work: Separate parser support from source-role selection and extraction corruption. Preserve source text and date precision; apply explicit year interpretation and field mapping.
+Acceptance: 26.11.25 and 27.12.25 follow the agreed parsing policy; malformed 02-12-10:5 is not silently repaired; D.O.A and D.O.S remain distinct; missing times are not invented.
+
+CC-04 [P2] Clinical evidence selection and finding construction
+Proposed owner: Clinical Checks | Boundaries: B22, B23
+Checks: AMI_001–004, DIAFRAC_001/004, RANIBIZUMAB_DX1, G2_001/013
+Examples: AP12316903; AP12273364; AP12297175; AP12701370; AP12268826
+Problem: Available diagnosis/procedure evidence can be missed; header dates can be promoted to procedure dates; frozen findings may omit the selected operand.
+Work: Inspect exact selected report, diagnosis/procedure fields, laterality, episode, and temporal roles. Compare pre-finding evaluation with serialized measurement before changing interpretation logic.
+Acceptance: Every assertion cites its exact consumed operand and source role; header dates stay distinct from procedure dates; incomplete targets stay unresolved. Clinically disputed images require independent source review.
+
+CC-05 [P2] Verdict and explanation consistency
+Proposed owner: Clinical Checks | Boundaries: B23, B24, B25
+Checks: RANIBIZUMAB_TX1, ENC_024, T1_018
+Examples: AP12325998; AP12584078; AP12268826
+Problem: A rule with no fail branch can persist fail; an explanation can allege hospital mismatch while the remaining valid flag concerns episode correspondence.
+Work: Trace evaluation → finding → quality adjustment → persistence; enforce allowed rule outcomes and derive explanations from the actual decision evidence.
+Acceptance: No fail for flag-only rules; corrected explanation preserves any independently valid flag; quality adjustment and persisted verdict agree with the effective rule.
+
+EVAL-01 [P1] Evidence coverage and attribution quality
+Proposed owner: Evaluation platform + attribution review | Boundaries: E03, E04
+Checks: G2_001/013, B1_013, HIPFRAC_002
+Examples: AP12786780; AP12688545; 141 findings without causes
+Problem: Evaluator observations are not independent source proof. Some E03 cause text alleges engine behavior, so recorded boundary and described mechanism require reconciliation.
+Work: Review E03/E04 assignments against the atlas; inspect cited source pages and missing coverage. Add separate structured outcome, explanation error, observer confidence, and lineage completeness fields. Triage the 141 cause-free findings before assigning production fixes.
+Acceptance: Each reassigned cause cites its boundary evidence; source uncertainty stays explicit; partial evidence cannot become a confirmed clinical false positive; whole-rule outcomes remain separate from explanation defects.
+
+Check queues (symptoms, not root-cause clusters)
+tab_26_5a_charge_completeness.b1_013: 44 findings
+tab_26_5a_charge_completeness.b1_012: 26 findings
+tab_30_provider_continuity.enc_024: 19 findings
+tab_22_7b_procspecific_guideline.g2_001: 17 findings
+tab_22_7b_procspecific_guideline.g2_011: 12 findings
+tab_10_document_linkage.enc_026: 11 findings
+tab_27_5b_utilization_integrity.b2_037: 10 findings
+tab_14_admission_discharge_consistency.enc_011: 9 findings
+tab_17_7a_guideline_conformance.g1_009: 8 findings
+tab_22_7b_procspecific_guideline.g2_013: 8 findings
+tab_31_timestamp_validity.t1_009: 8 findings
+clinical_diagnosis_support.diafrac_001: 6 findings
+
+APIDs for coordinated investigation
+AP12268826: 8 findings
+AP12620105: 8 findings
+AP12706754: 8 findings
+AP12727880: 8 findings
+AP12060885: 7 findings
+AP12344289: 7 findings
+AP12277713: 6 findings
+AP12300522: 6 findings
+AP12584078: 6 findings
+AP12648178: 6 findings
+AP12737317: 6 findings
+AP12052019: 5 findings
+
+Assignment and closure
+1. Clinical Checks owns CC-01/02; LIFT owns EXT-01. Each starts with one cited APID and confirms the frozen rule and historical producer before patching.
+2. Platform and review teams start OBS-01/EVAL-01 concurrently. Give the 141 cause-free findings investigation tasks, not assumed production defect tickets.
+3. Validate corrections with cited examples, correct controls, and held-out APIDs. Include distinct hospitals, genuine itemized arithmetic errors, truly malformed dates, and genuinely missing clinical evidence. Compare whole-rule verdict, explanation, and unaffected checks.
+4. Close a defect only with source/run binding, a reproduced mechanism, a bounded change, corrected execution, and regression evidence. Retain probable/unresolved status when evidence is missing.
+5. Preprocessing and Classification supply source/handoff lineage on request; this dataset does not currently support a concentrated defect assignment to them.
+
+Source and handoff files
+Attribution root: /mnt/mdrive/frontier_model_redact/data/attribution-records/
+Cohort: /mnt/mdrive/frontier_model_redact/apids.txt
+Evaluation export: /mnt/mdrive/frontier_model_redact/test_results/gpt-6.1-terra-full/
+Boundary vocabulary and counting: packages/coding-agent/examples/extensions/miimansa-claims/portfolio.ts
+Repository ownership references: CLAIMS_TASK_CONTEXT.md. These reference branches do not prove historical producer identity.
+findings.csv contains one row per attribution with exact record path, check, run IDs, evidence paths, gaps and next action. work-packages.csv contains the proposed assignments. source-manifest.csv records the input SHA-256 hashes.

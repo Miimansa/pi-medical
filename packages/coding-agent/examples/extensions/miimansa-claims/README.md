@@ -7,8 +7,24 @@ at the repository root.
 
 ## Start
 
-Use Node 22.19+ and install the repository dependencies with
-`npm ci --ignore-scripts`. From the repository root:
+On Linux or macOS with Node 22.19+, npm, and Git installed, run from the
+repository root:
+
+```bash
+./install.sh
+miipi
+```
+
+The installer builds the checkout and links `miipi` in `~/.local/bin`. Follow
+its PATH instructions if needed. The launcher loads this package's commands,
+skills, and theme automatically and preserves your current directory. Run it
+from the same claims workspace directory to reuse `/claims-setup` configuration.
+See the [installation and team onboarding guide](../../../../../docs/miipi-setup.md)
+for cloning, custom command locations, model/server configuration, updates,
+removal, and troubleshooting.
+
+For source development after installing repository dependencies with
+`npm ci --ignore-scripts`, the existing source launcher is also available:
 
 ```bash
 ./pi-test.sh -e ./packages/coding-agent/examples/extensions/miimansa-claims
@@ -108,10 +124,9 @@ Synthetic records retain their recorded basis and must not be counted as reviewe
 
 The reader validates navigation fields, evidence-ID references and causal
 direction. It does not implement the complete reviewed JSON Schema, prove
-evidence hashes against external files or certify attribution state. Correction
-and replay companion records, historical stage adapters, model capability smoke tests,
-dashboard embedding and the three source-reviewed pilot traces remain tracked
-follow-up work. Visual replay inspects saved outputs; no new inference, correction
+evidence hashes against external files or certify attribution state. Historical
+stage adapters and dashboard embedding remain separate from this reader.
+The viewer inspects saved outputs and companions; no new inference, correction
 execution or adjudication happens on viewer load. It does not infer exact fields
 consumed by a check when the saved evidence does not identify them.
 
@@ -124,6 +139,30 @@ plain text), CSV, JPEG, PNG, WebP and PDF, up to 32 MiB each. Inventories are
 bounded to 4000 entries per stage. Files are current bytes; APID grouping and
 matching filenames do not establish historical producer/consumer joins or verify
 recorded hashes. Shared extraction/check roots do not imply check consumption.
+
+The detailed review can verify a canonical Clinical Checks output against the
+recorded engine run UUID, APID, finding ID and check code. It prefers the
+run-keyed `claims/<APID>/<run-id>.json` over the compatibility `<APID>.json`.
+Exact document keys from that output locate current extraction bodies as
+**inferred** input links. A body becomes **verified** only when it matches the
+whole-file `extraction` input at B17 in a trusted capture for the same run.
+Ambiguous entries and hash mismatches stay **unresolved**. Verification covers
+the body, not its traceability sidecar or upstream producer.
+
+For a trusted capture, use `claims/<APID>/<run-id>.run-capture.json` under the
+Clinical Checks root. The reviewed attribution must cite its absolute path and
+SHA-256 as `captured_artifact` with `captured_verified` availability. Use a
+`claims_run_capture` ledger with workspace-relative artifact paths and omit
+`locator` for the whole body. Do not create a historical capture from present-day
+files. Uncited captures and missing B17 entries cannot upgrade inferred links.
+
+**Original and redacted sources** uses the selected review's evaluator source
+manifest, pinned directly by attribution evidence or by a cited audit's digest
+of that manifest. Only explicit pairs under the configured, claim-scoped source
+roots are linked, and both file hashes must match. Sparse redacted page
+selections and recorded split parents are retained. This verifies the file
+versions in the recorded pair, not the redaction transform or a page-by-page
+mapping to the original. No pair is inferred from matching filenames.
 
 The traceback projection reads at most 300 JSON artifacts, up to 4 MiB per file,
 and retains up to 1500 scalar fields per output. Full artifacts remain accessible.
@@ -141,16 +180,18 @@ npm run build:web
 
 ## Investigate a finding
 
-Load the extension for every Pi launch. Choose a tool-capable model with `/model`;
+`miipi` loads the extension on every launch. With a separately installed Pi,
+include this package using `-e` as shown above. Choose a tool-capable model with `/model`;
 choose one with image support when inspecting source pages. The extension injects
 saved cohort/source paths into the system prompt before each request. Native Pi
 tools such as `claims_workspace`, `claims_attributions` and `read` must be invoked
 as tools, not shell commands.
 
-The six workflows are:
+The workflows are:
 
 | Skill | Purpose |
 | --- | --- |
+| `claims-apid-attributions` | Take APIDs through false-positive review, investigation and validated JSON publication |
 | `claims-finding-review` | Verify a disputed assertion and distinguish explanation errors from whole-rule false positives |
 | `claims-error-attribution` | Trace candidate origins and downstream effects through production/evaluator boundaries |
 | `claims-source-verification` | Inspect exact original/redacted instances, pages and fields |
@@ -158,7 +199,21 @@ The six workflows are:
 | `claims-cohort-analysis` | Aggregate reviewed cases with coverage and denominators |
 | `claims-fix-validation` | Define a bounded correction and assess actual replay evidence |
 
-Start with a small checkpoint:
+For the complete APID-to-record workflow:
+
+```text
+/skill:claims-apid-attributions AP12205895 AP12316903 AP12273364
+Find false-positive candidates, investigate one finding at a time, and write
+validated attribution JSONs to the configured attribution root. Preserve gaps.
+```
+
+This workflow reuses the review and attribution skills and saves checkpoints
+without requiring a prompt for each phase. It retains probable/unresolved cases
+when evidence is missing. Supply the reviewed schema bundle if its documented
+local reference is unavailable. Use `/reload` to discover the new skill in an
+existing session with the claims package loaded.
+
+For candidate selection only, start with a small checkpoint:
 
 ```text
 /skill:claims-error-attribution Find three candidate false positives using the
@@ -202,6 +257,54 @@ logic, not the separate upstream Classification module.
 
 Patient records and local workspace/provider credentials are not repository
 fixtures. The conversion was a one-time operation; no converter is installed.
+
+## Correction and replay records
+
+The [version 1.0.0 companion contract](replay-record.ts) is separate from the
+closed attribution record. `parseReplayRecord` validates the companion against
+the attribution ID and SHA-256 of the original attribution file bytes. It requires
+a breakpoint recorded as demonstrated, distinct original and replacement input
+artifacts, and downstream pins (full Git object IDs or SHA-256 image digests,
+plus file references for frozen config and policy). Record unobserved evidence in `gaps`.
+
+A `planned` record cannot claim a run or results. An `executed` record must
+identify a distinct run and its manifest under a separate output root, and
+include an observed before/after comparison at the corrected boundary. Record
+downstream effects and controls separately, including regressions. An empty
+comparison list means no comparisons recorded, not that checks passed.
+
+Artifact references use logical `root_id` values, root-relative paths and SHA-256
+hashes of file bytes. After parsing, call `verifyReplayArtifacts` with trusted,
+stable root directories. It resolves each reference to a regular file inside its
+configured root, verifies its hash, and rejects replay output roots that overlap
+other roots or contain referenced hard-linked outputs. It returns canonical paths
+only if every reference passes. Keep the directories unchanged between verification
+and use.
+
+The viewer loads saved companions for the selected finding from a sibling folder
+named `<attribution-filename>.replays/` (for example, `finding.viewer.json.replays/`).
+Save each companion there as a JSON file with a `.replay` suffix. Up to 32 entries
+are allowed per folder and 1 MiB per companion. **Detailed review and pipeline map**
+shows planned or recorded execution, comparisons, controls and gaps. The viewer
+validates the record and its attribution link; it does not open replay artifacts,
+verify their provenance or execute corrections.
+
+To bind the files to exact runs as well, call [`verifyReplayRunBindings`](replay-run-binding.ts)
+with the parsed record, configured roots, and the historical capture references
+keyed by run ID. A version 1.0.0 `claims_run_capture` lists exact boundary inputs
+and outputs by root, path, hash, and optional field/row locator. An input
+marked `produced` names the upstream run and breakpoint; its output capture
+must match. An `external` input still requires a captured consumption entry
+but proves no upstream producer. Executed records also require the replay
+capture to show that the replay consumed the replacement and emitted the
+compared outputs.
+
+Supply captures from trusted run-time evidence. APID, input directories,
+matching filenames, and current bytes cannot substitute for a captured
+input or output. In particular, an input-root-only LIFT manifest cannot prove
+which classification snapshot was consumed. Leave those links unresolved.
+Binding does not establish raw-to-redacted derivation, certify clinical
+conclusions, or execute a replay.
 
 ## Modal and other compatible endpoints
 
@@ -270,10 +373,11 @@ Other old workspaces need a data-only v2 configuration or a fresh `/claims-setup
 The current focused suites cover workspace validation/private save,
 model-selection independence, coverage gaps, path completion, attribution links
 and viewer HTTP boundaries, claim-scoped previews, document links, frozen inputs,
-combined-source scope and card-separation hypotheses. Run from `packages/coding-agent`:
+combined-source scope, card-separation hypotheses and the correction/replay
+contract. Run from `packages/coding-agent`:
 
 ```bash
-node ../../node_modules/vitest/dist/cli.js --run test/miimansa-claims.test.ts test/miimansa-journey.test.ts
+node ../../node_modules/vitest/dist/cli.js --run test/miimansa-claims.test.ts test/miimansa-journey.test.ts test/miimansa-replay-record.test.ts
 ```
 
 Run `npm run check` from the repository root. Six skill frontmatters also passed
@@ -282,6 +386,6 @@ behavior; terminal checks covered startup and setup cancellation. Three live
 sidecars were checked through full external JSON Schema validation and the actual
 viewer API. No correction replay or new independent clinical review was run.
 
-Complete: data onboarding, branding and six skills. Contracts are in review.
+Complete: data onboarding, branding and seven skills. Contracts are in review.
 Viewer and pilot validation remain in progress; stage adapters and isolated
 replay/dashboard handoff are still to do. See the repository plan for task links.
